@@ -40,7 +40,8 @@ play, and play it right away if it fits. A round goes on until only one player s
 everyone gets a place. Finishing scores the card points still held by the others (numbers = face value,
 actions = 20, wilds = 50). The host picks how many rounds; the highest total is the champion.
 
-**Buzzer:** press it before your next-to-last card leaves your hand. Forget, and until your next
+**Buzzer:** press it on your turn, when you hold two cards and one of them can be played (with drop doubles,
+also three cards with a playable identical pair). Forget, and until your next
 turn anyone still playing can tap your avatar to give you +2 (a late press still saves you).
 
 **House rules** (host, in the lobby): stack +2s (on by default, never on a +4), stack +4s (on by

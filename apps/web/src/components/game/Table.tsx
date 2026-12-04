@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  type Card,
-  type CardColor,
-  canCallAt,
-  canPlay,
-  isSameNumberCard,
-  isWild,
-  type PlayContext,
-} from "@yunoh/shared";
+import { type Card, type CardColor, canBuzz, canPlay, isSameNumberCard, isWild, type PlayContext } from "@yunoh/shared";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -41,12 +33,15 @@ export function Table() {
   }, [table.turnId, hand.length, table.drawnCardId, table.pendingDraw]);
 
   const top = table.discard.at(-1)!;
+  const context = useMemo<PlayContext>(
+    () => ({ top, color: table.color, pendingDraw: table.pendingDraw, rules }),
+    [top, table.color, table.pendingDraw, rules],
+  );
   const playable = useMemo(() => {
     if (!isMyTurn || table.awaitingColor) return EMPTY;
-    const context: PlayContext = { top, color: table.color, pendingDraw: table.pendingDraw, rules };
     const candidates = table.drawnCardId ? hand.filter((c) => c.id === table.drawnCardId) : hand;
     return new Set(candidates.filter((card) => canPlay(card, context)).map((card) => card.id));
-  }, [isMyTurn, table, hand, top, rules]);
+  }, [isMyTurn, table, hand, context]);
 
   const play = (cardIds: string[], color?: CardColor) => {
     send({ type: "play", cardIds, color });
@@ -84,7 +79,9 @@ export function Table() {
     if (canDraw) send({ type: "draw" });
   };
 
-  const canCall = isActive && !self.hasCalled && (canCallAt(hand.length, rules) || self.isCatchable);
+  // Same rule as the server: on your turn, about to go down to one card. Or late, if you forgot.
+  const onTime = isMyTurn && !table.awaitingColor && canBuzz(hand, context, table.drawnCardId);
+  const canCall = isActive && !self.hasCalled && (onTime || self.isCatchable);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

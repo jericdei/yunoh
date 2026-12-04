@@ -114,9 +114,22 @@ export function hasColor(hand: readonly Card[], color: CardColor | null): boolea
   return color !== null && hand.some((card) => card.color === color);
 }
 
-/** How many cards a player may hold and still press the buzzer (they're about to get down to one). */
-export function canCallAt(handSize: number, rules: HouseRules): boolean {
-  return handSize === 2 || (rules.multiDrop && handSize === 3);
+/**
+ * Can the player whose turn it is press the buzzer? Only when their next play takes them down to
+ * one card: two cards with one that can go on the pile now, or (drop doubles) three cards with an
+ * identical pair that can. Right after drawing, only the drawn card counts, and it goes alone.
+ */
+export function canBuzz(hand: readonly Card[], context: PlayContext, drawnCardId: string | null): boolean {
+  if (hand.length === 2) {
+    const candidates = drawnCardId ? hand.filter((card) => card.id === drawnCardId) : hand;
+    return candidates.some((card) => canPlay(card, context));
+  }
+  if (hand.length === 3 && context.rules.multiDrop && !drawnCardId) {
+    return hand.some(
+      (card) => canPlay(card, context) && hand.some((other) => other.id !== card.id && isSameNumberCard(card, other)),
+    );
+  }
+  return false;
 }
 
 const KIND_ORDER: Record<CardKind, number> = { number: 0, skip: 1, reverse: 2, draw2: 3, wild: 4, wild4: 5 };

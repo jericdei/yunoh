@@ -2,7 +2,7 @@ import {
   CARD_COLORS,
   type Card,
   type CardColor,
-  canCallAt,
+  canBuzz,
   canPlay,
   canPlayGroup,
   createDeck,
@@ -276,12 +276,17 @@ export class Round {
     return ok;
   }
 
-  /** The buzzer: when about to go down to one card, or (late) while still catchable. */
+  /**
+   * The buzzer: on your turn, when your next play takes you down to one card, or (late) while
+   * you're still catchable for having forgotten.
+   */
   call(id: string): ActionResult {
     if (!this.isActive(id) || this.called.has(id)) return fail("You can't call now.");
-    const size = this.handOf(id).length;
-    if (!this.catchable.has(id) && !canCallAt(size, this.rules))
-      return fail("You can only call with your next-to-last card.");
+    const onTime =
+      this.current === id && !this.awaitingColor && canBuzz(this.handOf(id), this.context(), this.drawnCardId);
+    if (!onTime && !this.catchable.has(id)) {
+      return fail("Press the buzzer on your turn, holding two cards with one you can play.");
+    }
     this.catchable.delete(id);
     this.called.add(id);
     this.emit({ kind: "call", playerId: id });

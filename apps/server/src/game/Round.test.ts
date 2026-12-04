@@ -343,6 +343,39 @@ describe("the buzzer", () => {
     const { round } = setup({ hands: [[], []] });
     expect(round.call("p0").ok).toBe(false);
   });
+
+  test("can't call when it isn't your turn", () => {
+    const { round } = setup({ hands: [[], []] });
+    setHand(round, "p1", [num("red", 1), num("red", 2)]);
+    expect(round.current).toBe("p0");
+    expect(round.call("p1").ok).toBe(false);
+  });
+
+  test("can't call with two cards when neither can be played", () => {
+    const { round } = setup({ hands: [[], []] });
+    setHand(round, "p0", [num("blue", 1), num("green", 2)]);
+    expect(round.call("p0").ok).toBe(false);
+  });
+
+  test("after drawing, only the drawn card counts", () => {
+    const drawn = num("red", 7);
+    const { round } = setup({ hands: [[], []], draws: [drawn] });
+    setHand(round, "p0", [num("blue", 1)]);
+    round.draw("p0");
+    expect(round.drawnCardId).toBe(drawn.id);
+    expect(round.call("p0").ok).toBe(true);
+  });
+
+  test("drop doubles: three cards with a playable identical pair", () => {
+    const a = num("red", 3);
+    const b = num("red", 3);
+    const off = setup({ hands: [[], []] });
+    setHand(off.round, "p0", [a, b, num("blue", 9)]);
+    expect(off.round.call("p0").ok).toBe(false);
+    const on = setup({ hands: [[], []], rules: { multiDrop: true } });
+    setHand(on.round, "p0", [a, b, num("blue", 9)]);
+    expect(on.round.call("p0").ok).toBe(true);
+  });
 });
 
 describe("finishing and placements", () => {
