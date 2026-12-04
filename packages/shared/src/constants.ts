@@ -39,6 +39,13 @@ export const LIMITS = {
   chatLength: 200,
 } as const;
 
+/** Emojis players can send flying out of their avatar. Repeatable, nothing is stored. */
+export const REACTIONS = ["👍", "😂", "😮", "😭", "😡", "🔥", "👏", "💀"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+/** Minimum gap between one player's reactions: spammy on purpose, but not a flood. */
+export const REACTION_COOLDOWN_MS = 150;
+
 export const CHAT = {
   /** Messages a room remembers, so people who join or reconnect can catch up. */
   history: 50,

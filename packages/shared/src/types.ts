@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { Card, CardColor } from "./cards";
+import type { Reaction } from "./constants";
 import type { avatarSchema, roomSettingsSchema } from "./protocol";
 
 export type Avatar = z.infer<typeof avatarSchema>;
@@ -102,6 +103,7 @@ export type GameEvent =
   | { kind: "color"; playerId: string; color: CardColor }
   | { kind: "shuffle" }
   | { kind: "timeout"; playerId: string }
+  | { kind: "reaction"; playerId: string; emoji: Reaction }
   | { kind: "notice"; text: string; tone: Tone };
 
 export interface ChatMessage {

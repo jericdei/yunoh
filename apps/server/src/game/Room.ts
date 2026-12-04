@@ -12,6 +12,8 @@ import {
   type Phase,
   type Placement,
   type PlayerInfo,
+  REACTION_COOLDOWN_MS,
+  type Reaction,
   type RoomSettings,
   type RoomSnapshot,
   type RoundResult,
@@ -85,6 +87,8 @@ export class Room {
   private chatSeq = 0;
   /** When each player's recent chat messages were sent, for rate limiting. */
   private readonly chatTimes = new Map<string, number[]>();
+  /** When each player last reacted, for the cooldown. */
+  private readonly lastReactionAt = new Map<string, number>();
 
   constructor(
     readonly code: string,
@@ -172,6 +176,7 @@ export class Room {
   private remove(player: Player, announcement: string): void {
     this.clearAwayTimer(player.id);
     this.chatTimes.delete(player.id);
+    this.lastReactionAt.delete(player.id);
     this.players.delete(player.id);
     if (this.players.size === 0) {
       this.dispose();
@@ -228,6 +233,8 @@ export class Room {
         return this.rename(player, message.name);
       case "chat":
         return this.chat(player, message.text);
+      case "react":
+        return this.react(player, message.emoji);
       case "play":
         return this.act(player, (round) => round.play(player.id, message.cardIds, message.color));
       case "draw":
@@ -307,6 +314,14 @@ export class Room {
     this.chatLog.push(message);
     if (this.chatLog.length > CHAT.history) this.chatLog.splice(0, this.chatLog.length - CHAT.history);
     this.broadcast({ type: "chat", messages: [message] });
+  }
+
+  /** Too fast is dropped silently: it's a stream of emojis, not something to warn about. */
+  private react(player: Player, emoji: Reaction): void {
+    const now = this.now();
+    if (now - (this.lastReactionAt.get(player.id) ?? -Infinity) < REACTION_COOLDOWN_MS) return;
+    this.lastReactionAt.set(player.id, now);
+    this.broadcast({ type: "event", event: { kind: "reaction", playerId: player.id, emoji } });
   }
 
   private sendChatHistory(player: Player): void {

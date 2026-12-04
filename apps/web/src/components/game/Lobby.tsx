@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
 import { cn } from "@/lib/cn";
 import { range } from "@/lib/range";
+import { anchorRef } from "./anchors";
 import { CopyInvite } from "./CopyInvite";
 import { useRoom } from "./RoomContext";
 
@@ -60,7 +61,10 @@ export function Lobby() {
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {room.players.map((player) => (
               <li key={player.id} className="flex animate-pop-in items-center gap-2 rounded-2xl bg-white/5 p-2">
-                <AvatarBadge avatar={player.avatar} size="sm" className={cn(player.isAway && "opacity-40")} />
+                {/* Anchored so chat bubbles and reactions come out of this tile. */}
+                <span ref={anchorRef(`seat:${player.id}`)} className="shrink-0">
+                  <AvatarBadge avatar={player.avatar} size="sm" className={cn(player.isAway && "opacity-40")} />
+                </span>
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold">
                   {player.name}
                   {player.id === self.id && <span className="text-white/40"> (you)</span>}

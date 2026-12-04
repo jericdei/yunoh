@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppHeight } from "@/hooks/useAppHeight";
+import { Bubbles } from "./Bubbles";
 import { ChatSidebar } from "./Chat";
 import { FlyLayer } from "./FlyLayer";
 import { Lobby } from "./Lobby";
@@ -32,6 +33,7 @@ export function GameScreen() {
       </div>
       <ChatSidebar />
       <FlyLayer />
+      <Bubbles />
       <Splash />
       <Toasts />
     </div>

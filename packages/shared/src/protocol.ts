@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CARD_COLORS } from "./cards";
-import { AVATAR_COLORS, LIMITS } from "./constants";
+import { AVATAR_COLORS, LIMITS, REACTIONS } from "./constants";
 import { isSingleEmoji } from "./emoji";
 
 const intInRange = ({ min, max }: { min: number; max: number }) => z.number().int().min(min).max(max);
@@ -74,6 +74,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("challenge") }),
   /** Say something to the table. Works in every phase. */
   z.object({ type: z.literal("chat"), text: z.string().trim().min(1).max(LIMITS.chatLength) }),
+  /** Send an emoji flying out of your avatar. Works in every phase. */
+  z.object({ type: z.literal("react"), emoji: z.enum(REACTIONS) }),
 ]);
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;

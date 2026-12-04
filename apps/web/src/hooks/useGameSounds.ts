@@ -42,6 +42,8 @@ function soundFor(event: GameEvent, selfId: string | undefined): Parameters<type
       return event.playerId === selfId ? "error" : null;
     case "color":
       return "select";
+    case "reaction":
+      return null;
     case "notice":
       return event.tone === "warning" ? "error" : null;
   }

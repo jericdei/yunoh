@@ -161,6 +161,21 @@ describe("Room", () => {
     expect(chats(cy.inbox)).toEqual(["Ana: good luck!"]);
   });
 
+  test("reactions reach everyone, with a short cooldown per player", () => {
+    let now = 0;
+    const room = new Room("TEST", true, { now: () => now });
+    rooms.push(room);
+    const ana = connect(room, "Ana");
+    const ben = connect(room, "Ben");
+    const reactions = () =>
+      ben.inbox.flatMap((m) => (m.type === "event" && m.event.kind === "reaction" ? [m.event.emoji] : []));
+    ana.send({ type: "react", emoji: "🔥" });
+    ana.send({ type: "react", emoji: "😂" }); // Too soon: dropped.
+    now += 1_000;
+    ana.send({ type: "react", emoji: "👏" });
+    expect(reactions()).toEqual(["🔥", "👏"]);
+  });
+
   test("chat is rate limited per player", () => {
     let now = 0;
     const room = new Room("TEST", true, { now: () => now });
