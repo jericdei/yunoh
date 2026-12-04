@@ -1,0 +1,14 @@
+All audio here is CC0 (public domain). Credit is appreciated but not required.
+
+music.mp3          "A Respectable Amount of Bounce" — https://opengameart.org/content/a-respectable-amount-of-bounce
+your-turn.mp3      Kenney Music Jingles (jingles_STEEL00) — https://kenney.nl/assets/music-jingles
+turn-end.mp3       Kenney Music Jingles (jingles_HIT00)
+game-over.mp3      Kenney Music Jingles (jingles_SAX00)
+correct-other.mp3  Kenney Interface Sounds (confirmation_002) — https://kenney.nl/assets/interface-sounds
+close.mp3          Kenney Interface Sounds (question_001)
+tick.mp3           Kenney Interface Sounds (tick_002)
+join.mp3           Kenney Interface Sounds (pluck_001)
+leave.mp3          Kenney Interface Sounds (back_002)
+
+Card sounds and the buzzer are synthesized in src/lib/sound.ts. The buzzer's "YUNOH!" shout uses the
+browser's speech synthesis; put a recording at yunoh.mp3 here to use it instead.

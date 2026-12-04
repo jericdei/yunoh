@@ -33,7 +33,8 @@ export function Splash() {
       case "call":
         return show({
           title: "YUNOH!",
-          subtitle: event.playerId === room.selfId ? "You're down to one card" : `${name(event.playerId)} is down to one card`,
+          subtitle:
+            event.playerId === room.selfId ? "You're down to one card" : `${name(event.playerId)} is down to one card`,
           style: "call",
         });
       case "caught":
