@@ -390,6 +390,7 @@ describe("the round clock", () => {
     expect(events).toContainEqual({ kind: "finish", playerId: "p1", place: 1 });
     expect(round.isOver).toBe(false);
     expect(round.activeIds).toEqual(["p0", "p2"]);
+    expect(round.handOf("p1")).toEqual([]); // Out: no cards left to show.
   });
 
   test("with two left it ends the round", () => {

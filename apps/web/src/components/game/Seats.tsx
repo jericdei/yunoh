@@ -3,7 +3,7 @@
 import type { PlayerInfo } from "@yunoh/shared";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CardBack } from "@/components/cards/PlayingCard";
 import { AvatarBadge } from "@/components/ui/AvatarBadge";
 import { useCountdown } from "@/hooks/useCountdown";
@@ -43,6 +43,7 @@ export function Seats() {
 function Seat({ player }: { player: PlayerInfo }) {
   const { room, send, isActive, isHost } = useRoom();
   const table = room.table;
+  const leaders = leaderIds(room.players);
   const isTurn = table?.turnId === player.id;
   const canCatch = player.isCatchable && isActive;
   const [flash, setFlash] = useState<string | null>(null);
@@ -71,55 +72,55 @@ function Seat({ player }: { player: PlayerInfo }) {
           <X className="size-3" />
         </button>
       )}
-      <button
-        type="button"
-        ref={anchorRef(`seat:${player.id}`)}
-        disabled={!canCatch}
-        onClick={() => send({ type: "catch", playerId: player.id })}
-        aria-label={canCatch ? `Catch ${player.name}` : player.name}
-        className={cn(
-          "relative rounded-2xl transition",
-          canCatch && "animate-shake cursor-pointer",
-          (player.isAway || player.place !== null || !player.inRound) && "opacity-45",
-        )}
-      >
-        {isTurn && <TurnRing />}
-        <AvatarBadge avatar={player.avatar} size="md" className={cn(isTurn && "ring-4 ring-sun")} />
-        {table?.dealerId === player.id && (
-          <span className="absolute -top-1.5 -left-1.5 grid size-5 place-items-center rounded-full bg-white text-[10px] font-extrabold text-felt-950 shadow">
-            D
-          </span>
-        )}
-        {player.place !== null && (
-          <span className="absolute -right-2 -bottom-1 text-xl drop-shadow">{MEDALS[player.place - 1] ?? "🏁"}</span>
-        )}
-        <AnimatePresence>
-          {canCatch && (
-            <motion.span
-              initial={{ scale: 0, y: 6 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0 }}
-              className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-coral px-2 py-0.5 font-display text-[11px] font-extrabold whitespace-nowrap text-white shadow-lg ring-2 ring-felt-950"
-            >
-              CATCH!
-            </motion.span>
+      {/* Wraps the seat button so the dealer badge can live outside it: a disabled button gets no taps or tooltips. */}
+      <div className="relative">
+        <button
+          type="button"
+          ref={anchorRef(`seat:${player.id}`)}
+          disabled={!canCatch}
+          onClick={() => send({ type: "catch", playerId: player.id })}
+          aria-label={canCatch ? `Catch ${player.name}` : player.name}
+          className={cn(
+            "relative rounded-2xl transition",
+            canCatch && "animate-shake cursor-pointer",
+            (player.isAway || player.place !== null || !player.inRound) && "opacity-45",
           )}
-          {flash && (
-            <motion.span
-              key={flash}
-              initial={{ scale: 0.4, opacity: 0, y: 0 }}
-              animate={{ scale: 1.2, opacity: 1, y: -6 }}
-              exit={{ opacity: 0, y: -24 }}
-              className="pointer-events-none absolute inset-0 grid place-items-center font-display text-2xl font-extrabold text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)]"
-            >
-              {flash}
-            </motion.span>
+        >
+          {isTurn && <TurnRing />}
+          <AvatarBadge avatar={player.avatar} size="md" className={cn(isTurn && "ring-4 ring-sun")} />
+          {player.place !== null && (
+            <span className="absolute -right-2 -bottom-1 text-xl drop-shadow">{MEDALS[player.place - 1] ?? "🏁"}</span>
           )}
-        </AnimatePresence>
-      </button>
+          <AnimatePresence>
+            {canCatch && (
+              <motion.span
+                initial={{ scale: 0, y: 6 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0 }}
+                className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-coral px-2 py-0.5 font-display text-[11px] font-extrabold whitespace-nowrap text-white shadow-lg ring-2 ring-felt-950"
+              >
+                CATCH!
+              </motion.span>
+            )}
+            {flash && (
+              <motion.span
+                key={flash}
+                initial={{ scale: 0.4, opacity: 0, y: 0 }}
+                animate={{ scale: 1.2, opacity: 1, y: -6 }}
+                exit={{ opacity: 0, y: -24 }}
+                className="pointer-events-none absolute inset-0 grid place-items-center font-display text-2xl font-extrabold text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)]"
+              >
+                {flash}
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </button>
+        {table?.dealerId === player.id && <DealerBadge className="absolute -top-1.5 -left-1.5" />}
+      </div>
       <span className={cn("max-w-full truncate text-xs font-semibold", isTurn ? "text-sun" : "text-white/80")}>
         {player.name}
       </span>
+      <Score score={player.score} leading={leaders.has(player.id)} />
       {player.inRound && player.place === null ? (
         <MiniHand count={player.cardCount} called={player.hasCalled} />
       ) : (
@@ -128,6 +129,69 @@ function Seat({ player }: { player: PlayerInfo }) {
         </span>
       )}
     </div>
+  );
+}
+
+/** Who has the top score (ties share it). Nobody leads at 0. */
+export function leaderIds(players: readonly PlayerInfo[]): Set<string> {
+  const top = Math.max(0, ...players.map((p) => p.score));
+  return new Set(top > 0 ? players.filter((p) => p.score === top).map((p) => p.id) : []);
+}
+
+/** A player's total over the rounds so far, with a crown for whoever's leading. */
+export function Score({ score, leading, className }: { score: number; leading: boolean; className?: string }) {
+  return (
+    <span
+      title={leading ? `${score} points, leading` : `${score} points`}
+      className={cn(
+        "-mt-0.5 flex items-center gap-0.5 text-[11px] font-bold tabular-nums",
+        leading ? "text-sun" : "text-white/55",
+        className,
+      )}
+    >
+      {leading && (
+        <span role="img" aria-label="Leading">
+          👑
+        </span>
+      )}
+      {score} pts
+    </span>
+  );
+}
+
+/** The "D" on the dealer's avatar. Hover or tap it to see what it means. */
+export function DealerBadge({ className }: { className?: string }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(() => setShown(false), 1_800);
+    return () => clearTimeout(timer);
+  }, [shown]);
+
+  return (
+    <span className={cn("z-10", className)}>
+      <button
+        type="button"
+        onClick={() => setShown(true)}
+        title="Dealer: the player to their left starts the round"
+        aria-label="Dealer: the player to their left starts the round"
+        className="grid size-5 cursor-help place-items-center rounded-full bg-white text-[10px] font-extrabold text-felt-950 shadow"
+      >
+        D
+      </button>
+      <AnimatePresence>
+        {shown && (
+          <motion.span
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-none absolute top-full left-0 mt-1 rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-felt-950 shadow-lg"
+          >
+            Dealer
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </span>
   );
 }
 

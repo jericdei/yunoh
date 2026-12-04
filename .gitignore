@@ -6,3 +6,5 @@ dist
 .DS_Store
 next-env.d.ts
 *.tsbuildinfo
+# Saved rooms (see apps/server/src/persist.ts)
+.data

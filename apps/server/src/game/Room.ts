@@ -22,7 +22,7 @@ import {
   TIMINGS,
   type Tone,
 } from "@yunoh/shared";
-import { type ActionResult, Round } from "./Round";
+import { type ActionResult, Round, type RoundState } from "./Round";
 import { Scheduler } from "./scheduler";
 
 /** What the transport layer hands to a room when someone joins. Compared by identity. */
@@ -66,6 +66,32 @@ function ordinal(n: number): string {
 export const AWAY_TIMEOUT_MS = 5 * 60_000;
 
 /**
+ * After a restart everyone is "away" until their browser reconnects. For this long, away players
+ * still get the full turn clock instead of the short one, so the game doesn't race ahead of them.
+ */
+export const RESTORE_GRACE_MS = 30_000;
+
+/** Everything a room needs to carry on after a server restart (e.g. a deploy). Plain JSON. */
+export interface RoomState {
+  code: string;
+  isPrivate: boolean;
+  settings: RoomSettings;
+  hostId: string | null;
+  phase: Phase;
+  roundNumber: number;
+  /** In seat order. */
+  players: { id: string; token: string; name: string; avatar: Avatar; score: number }[];
+  departed: [string, { id: string; score: number }][];
+  kicked: string[];
+  round: { seats: string[]; dealerId: string; state: RoundState } | null;
+  lastRound: RoundResult | null;
+  chatLog: ChatMessage[];
+  chatSeq: number;
+  /** What was left on each running clock when the room was saved; they resume from there. */
+  clocks: { phaseMs: number | null; roundMs: number | null; showdownMs: number | null };
+}
+
+/**
  * A game room: owns its players, settings and the phase machine
  * (lobby → playing → roundEnd → … → gameEnd → lobby). The rules of a round live in `Round`.
  * Transport-agnostic: it only talks to players through their `send` callback.
@@ -104,6 +130,8 @@ export class Room {
   private readonly chatTimes = new Map<string, number[]>();
   /** When each player last reacted, for the cooldown. */
   private readonly lastReactionAt = new Map<string, number>();
+  /** Until then, away players get the full turn clock (see `RESTORE_GRACE_MS`). */
+  private graceUntil = 0;
 
   constructor(
     readonly code: string,
@@ -111,6 +139,96 @@ export class Room {
     private readonly deps: RoomDeps = {},
   ) {
     this.now = deps.now ?? Date.now;
+  }
+
+  // ── Saving and restoring ────────────────────────────────────────────────
+
+  toState(): RoomState {
+    const left = (clock: { endsAt: number } | null) => (clock ? Math.max(0, clock.endsAt - this.now()) : null);
+    const round = this.phase === "playing" ? this.round : null;
+    return structuredClone({
+      code: this.code,
+      isPrivate: this.isPrivate,
+      settings: this.settings,
+      hostId: this.hostId,
+      phase: this.phase,
+      roundNumber: this.roundNumber,
+      players: [...this.players.values()].map(({ id, token, name, avatar, score }) => ({
+        id,
+        token,
+        name,
+        avatar,
+        score,
+      })),
+      departed: [...this.departed],
+      kicked: [...this.kicked],
+      round: round ? { seats: round.seats, dealerId: round.dealerId, state: round.toState() } : null,
+      lastRound: this.lastRound,
+      chatLog: this.chatLog,
+      chatSeq: this.chatSeq,
+      clocks: {
+        phaseMs: this.phase === "roundEnd" || this.phase === "gameEnd" ? left(this.deadline) : null,
+        roundMs: left(this.roundClock),
+        showdownMs: left(this.showdown),
+      },
+    });
+  }
+
+  /**
+   * Brings a saved room back. Everyone starts out away (their connections died with the old
+   * server) and keeps their seat for `AWAY_TIMEOUT_MS`; reconnecting with their token takes it back.
+   */
+  static fromState(state: RoomState, deps: RoomDeps = {}): Room {
+    const room = new Room(state.code, state.isPrivate, deps);
+    // Settings added since the save get their defaults.
+    room.settings = { ...structuredClone(DEFAULT_SETTINGS), ...state.settings };
+    room.hostId = state.hostId;
+    room.roundNumber = state.roundNumber;
+    room.lastRound = state.lastRound;
+    room.chatLog.push(...state.chatLog);
+    room.chatSeq = state.chatSeq;
+    for (const [token, entry] of state.departed) room.departed.set(token, entry);
+    for (const token of state.kicked) room.kicked.add(token);
+
+    for (const saved of state.players) {
+      const connection: PlayerConnection = {
+        token: saved.token,
+        name: saved.name,
+        avatar: saved.avatar,
+        send: () => {},
+        close: () => {},
+      };
+      const player = room.seat(connection, saved.id, saved.score);
+      player.away = true;
+      room.awayTimers.set(
+        saved.id,
+        setTimeout(() => room.leave(connection), AWAY_TIMEOUT_MS),
+      );
+    }
+
+    const { clocks } = state;
+    if (state.phase === "playing" && state.round) {
+      room.phase = "playing";
+      room.round = new Round({
+        seats: state.round.seats,
+        dealerId: state.round.dealerId,
+        rules: room.settings,
+        random: deps.random,
+        onEvent: (event) => room.broadcast({ type: "event", event }),
+        state: state.round.state,
+      });
+      room.graceUntil = room.now() + RESTORE_GRACE_MS;
+      if (clocks.roundMs !== null) room.startRoundClock(room.round, clocks.roundMs);
+      if (clocks.showdownMs !== null) room.armShowdown(room.round, clocks.showdownMs);
+      room.syncTurnClock();
+    } else if (state.phase === "roundEnd" || state.phase === "gameEnd") {
+      const end = state.phase === "roundEnd" ? () => room.startRound() : () => room.returnToLobby();
+      const totalMs = state.phase === "roundEnd" ? TIMINGS.roundEnd : TIMINGS.gameEnd;
+      const leftMs = clocks.phaseMs ?? totalMs;
+      room.setPhase(state.phase, leftMs, end);
+      room.deadline = { endsAt: room.now() + leftMs, totalMs };
+    }
+    return room;
   }
 
   get playerCount(): number {
@@ -394,14 +512,15 @@ export class Room {
    * whenever a player goes out, by the clock or by emptying their hand (until the round ends or
    * the showdown takes over).
    */
-  private startRoundClock(round: Round): void {
+  private startRoundClock(round: Round, leftMs?: number): void {
     const seconds = this.settings.roundTime;
     if (seconds === 0) return;
     this.roundTimer.clear();
     this.roundClockFinished = round.finished.length;
     const totalMs = seconds * 1000;
-    this.roundClock = { endsAt: this.now() + totalMs, totalMs };
-    this.roundTimer.after(totalMs, () => {
+    const runMs = leftMs ?? totalMs;
+    this.roundClock = { endsAt: this.now() + runMs, totalMs };
+    this.roundTimer.after(runMs, () => {
       if (this.round !== round || this.phase !== "playing") return;
       this.roundClock = null;
       const winnerId = round.endByTime();
@@ -420,10 +539,14 @@ export class Room {
     if (this.showdown || seconds === 0 || round.hands.size <= 2 || round.activeIds.length !== 2) return;
     this.roundTimer.clear();
     this.roundClock = null;
-    const totalMs = seconds * 1000;
-    this.showdown = { endsAt: this.now() + totalMs, totalMs };
     this.notice(`Showdown! ${seconds}s left, then the highest hand loses`, "info");
-    this.showdownTimer.after(totalMs, () => {
+    this.armShowdown(round, seconds * 1000);
+  }
+
+  private armShowdown(round: Round, leftMs: number): void {
+    const totalMs = this.settings.showdownTime * 1000;
+    this.showdown = { endsAt: this.now() + leftMs, totalMs };
+    this.showdownTimer.after(leftMs, () => {
       if (this.round !== round || this.phase !== "playing") return;
       round.endByTime(); // With two left: the lower hand finishes, the other is last.
       const loserId = round.activeIds[0];
@@ -443,8 +566,10 @@ export class Room {
     const round = this.round;
     if (this.phase !== "playing" || !round?.current) return;
     const current = this.players.get(round.current);
+    // Right after a restart nobody has reconnected yet: treat them as present for a bit.
+    const away = current?.away === true && this.now() >= this.graceUntil;
     const isNewTurn = round.turnSeq !== this.timedTurn;
-    if (!isNewTurn && !current?.away) return;
+    if (!isNewTurn && !away) return;
 
     this.timedTurn = round.turnSeq;
     this.turnTimer.clear();
@@ -456,7 +581,7 @@ export class Room {
       round.autoMove(turnId);
       this.afterAction();
     };
-    if (current?.away) {
+    if (away) {
       this.deadline = null;
       this.turnTimer.after(TIMINGS.awayTurn, onTimeout);
     } else {

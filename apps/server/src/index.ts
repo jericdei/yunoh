@@ -1,9 +1,13 @@
 import { config } from "./config";
 import { RoomManager } from "./game/RoomManager";
 import { json, preflight } from "./http";
+import { loadRooms, saveRooms } from "./persist";
 import { createSocketData, createSocketHandlers } from "./socket";
 
 const rooms = new RoomManager();
+// Before listening, so players reconnecting after a deploy find their room.
+const restored = rooms.restore(loadRooms(config.stateFile));
+if (restored > 0) console.log(`♻️  Restored ${restored} room${restored === 1 ? "" : "s"}`);
 
 const server = Bun.serve({
   port: config.port,
@@ -31,6 +35,13 @@ const server = Bun.serve({
 console.log(`🃏 yunoh server listening on ${server.url}`);
 
 function shutdown() {
+  try {
+    const saved = rooms.toState();
+    saveRooms(config.stateFile, saved);
+    console.log(`💾 Saved ${saved.length} room${saved.length === 1 ? "" : "s"}`);
+  } catch (error) {
+    console.error("Couldn't save rooms:", error);
+  }
   rooms.dispose();
   server.stop(true);
   process.exit(0);

@@ -1,4 +1,4 @@
-import { Room, type RoomDeps } from "./Room";
+import { Room, type RoomDeps, type RoomState } from "./Room";
 import { randomCode } from "./random";
 
 /** Rooms nobody joins within this window are discarded. */
@@ -31,6 +31,27 @@ export class RoomManager {
       .filter((room) => !room.isPrivate && !room.isFull && room.summary().phase === "lobby")
       .sort((a, b) => b.playerCount - a.playerCount);
     return open[0] ?? this.create(false);
+  }
+
+  /** Every room someone is in, for saving before a restart. */
+  toState(): RoomState[] {
+    return [...this.rooms.values()].filter((room) => room.playerCount > 0).map((room) => room.toState());
+  }
+
+  /** Brings saved rooms back. A room that fails to load is skipped, not fatal. Returns how many loaded. */
+  restore(states: RoomState[]): number {
+    let restored = 0;
+    for (const state of states) {
+      try {
+        const code = state.code;
+        const room = Room.fromState(state, { ...this.deps, onEmpty: () => this.rooms.delete(code) });
+        this.rooms.set(code, room);
+        restored++;
+      } catch (error) {
+        console.error(`Couldn't restore room ${state.code}:`, error);
+      }
+    }
+    return restored;
   }
 
   dispose(): void {

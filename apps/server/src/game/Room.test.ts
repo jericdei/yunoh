@@ -39,6 +39,8 @@ function playOutRound(room: Room, players: ReturnType<typeof connect>[]) {
     if (view.phase !== "playing") return;
     const turnId = view.table!.turnId!;
     const player = players.find((p) => p.state().selfId === turnId)!;
+    // The round started on a Wild: its color comes first.
+    if (player.state().table!.awaitingColor) player.send({ type: "chooseColor", color: "red" });
     const before = JSON.stringify(player.state().table);
     for (const card of player.state().table!.hand) {
       player.send({ type: "play", cardIds: [card.id], color: "red" });
@@ -241,7 +243,9 @@ describe("Room", () => {
       const round = (room as unknown as { round: Round }).round;
       const current = round.current!;
       round.hands.set(current, [{ id: "last-wild", kind: "wild", color: null, value: null }]);
-      players.find((p) => p.state().selfId === current)!.send({ type: "play", cardIds: ["last-wild"], color: "red" });
+      const player = players.find((p) => p.state().selfId === current)!;
+      if (round.awaitingColor) player.send({ type: "chooseColor", color: "red" }); // Started on a Wild.
+      player.send({ type: "play", cardIds: ["last-wild"], color: "red" });
 
       const view = host.state();
       expect(view.players.find((p) => p.id === current)!.place).toBe(1);
@@ -284,5 +288,84 @@ describe("Room", () => {
     now += 5_000;
     ana.send({ type: "chat", text: "again" });
     expect(sent()).toBe(6);
+  });
+
+  describe("surviving a restart", () => {
+    /** Saves the room as JSON (like the file on disk) and brings it back on a "new server". */
+    function restart(room: Room, now?: () => number) {
+      const saved = JSON.parse(JSON.stringify(room.toState()));
+      room.dispose();
+      const restored = Room.fromState(saved, { now });
+      rooms.push(restored);
+      return restored;
+    }
+
+    test("a game in progress picks up where it left off, and players get their seats back", () => {
+      const room = newRoom();
+      const ana = connect(room, "Ana");
+      const ben = connect(room, "Ben");
+      ana.send({ type: "chat", text: "gl" });
+      ana.send({ type: "start" });
+      const before = ana.state();
+
+      const restored = restart(room);
+      expect(restored.summary()).toMatchObject({ code: "TEST", players: 2, phase: "playing" });
+
+      const ana2 = connect(restored, "Ana"); // Same token as before.
+      const after = ana2.state();
+      expect(after.selfId).toBe(before.selfId);
+      expect(after.table!.hand).toEqual(before.table!.hand);
+      expect(after.table!.turnId).toBe(before.table!.turnId);
+      expect(after.table!.discard).toEqual(before.table!.discard);
+      expect(after.players.map((p) => p.cardCount)).toEqual(before.players.map((p) => p.cardCount));
+      // Ben hasn't reconnected yet: still seated, just away.
+      const benBefore = before.players.find((p) => p.name === "Ben")!;
+      expect(after.players.find((p) => p.name === "Ben")).toMatchObject({
+        isAway: true,
+        cardCount: benBefore.cardCount,
+      });
+      expect(ana2.inbox.find((m) => m.type === "chat" && m.history)).toMatchObject({
+        messages: [{ text: "gl" }],
+      });
+
+      // And the game keeps going.
+      const ben2 = connect(restored, "Ben");
+      expect(ben2.state().table!.hand).toEqual(ben.state().table!.hand);
+    });
+
+    test("clocks resume with the time they had left, and nobody is rushed while reconnecting", () => {
+      let now = 0;
+      const room = new Room("TEST", true, { now: () => now });
+      rooms.push(room);
+      const ana = connect(room, "Ana");
+      connect(room, "Ben");
+      ana.send({ type: "settings", settings: { roundTime: 120 } });
+      ana.send({ type: "start" });
+      now += 50_000;
+
+      const restored = restart(room, () => now);
+      const ana2 = connect(restored, "Ana");
+      const view = ana2.state();
+      expect(view.roundTimer).toMatchObject({ remainingMs: 70_000, totalMs: 120_000 });
+      // Whoever's turn it is (maybe Ben, still away) has a full turn clock, not the short away one.
+      expect(view.timer).toMatchObject({ remainingMs: 30_000 });
+    });
+
+    test("round results keep counting down to the next round", () => {
+      let now = 0;
+      const room = new Room("TEST", true, { now: () => now });
+      rooms.push(room);
+      const players = [connect(room, "Ana"), connect(room, "Ben")];
+      players[0]!.send({ type: "start" });
+      playOutRound(room, players);
+      expect(players[0]!.state().phase).toBe("roundEnd");
+      now += 2_000;
+
+      const restored = restart(room, () => now);
+      const view = connect(restored, "Ana").state();
+      expect(view.phase).toBe("roundEnd");
+      expect(view.lastRound!.placements).toHaveLength(2);
+      expect(view.timer).toMatchObject({ remainingMs: 10_000, totalMs: 12_000 });
+    });
   });
 });

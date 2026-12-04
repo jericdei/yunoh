@@ -2,3 +2,5 @@
 **/.next
 **/.turbo
 .git
+# Saved rooms (see apps/server/src/persist.ts)
+**/.data

@@ -34,6 +34,28 @@ export interface RoundOptions {
   random?: () => number;
   /** Tests can stack the deck. Top of the draw pile is the end of the array. */
   deck?: Card[];
+  /** Pick up a saved round (see `toState`) instead of dealing a new one. */
+  state?: RoundState;
+}
+
+/** Everything a round needs to carry on after a server restart. Plain JSON. */
+export interface RoundState {
+  hands: [string, Card[]][];
+  drawPile: Card[];
+  discard: Card[];
+  color: CardColor | null;
+  direction: 1 | -1;
+  current: string | null;
+  pendingDraw: number;
+  drawnCardId: string | null;
+  awaitingColor: boolean;
+  turnSeq: number;
+  finished: string[];
+  points: [string, number][];
+  removed: string[];
+  called: string[];
+  catchable: string[];
+  lastWild4: { by: string; legal: boolean } | null;
 }
 
 /**
@@ -77,8 +99,55 @@ export class Round {
     this.rules = options.rules;
     this.emit = options.onEvent ?? (() => {});
     this.random = options.random ?? Math.random;
+    if (options.state) {
+      this.drawPile = [];
+      this.load(options.state);
+      return;
+    }
     this.drawPile = options.deck ? [...options.deck] : shuffle(createDeck(), this.random);
     this.deal();
+  }
+
+  // ── Saving and restoring ────────────────────────────────────────────────
+
+  toState(): RoundState {
+    return structuredClone({
+      hands: [...this.hands],
+      drawPile: this.drawPile,
+      discard: this.discard,
+      color: this.color,
+      direction: this.direction,
+      current: this.current,
+      pendingDraw: this.pendingDraw,
+      drawnCardId: this.drawnCardId,
+      awaitingColor: this.awaitingColor,
+      turnSeq: this.turnSeq,
+      finished: this.finished,
+      points: [...this.points],
+      removed: [...this.removed],
+      called: [...this.called],
+      catchable: [...this.catchable],
+      lastWild4: this.lastWild4,
+    });
+  }
+
+  private load(state: RoundState): void {
+    for (const [id, hand] of state.hands) this.hands.set(id, hand);
+    this.drawPile = state.drawPile;
+    this.discard.push(...state.discard);
+    this.color = state.color;
+    this.direction = state.direction;
+    this.current = state.current;
+    this.pendingDraw = state.pendingDraw;
+    this.drawnCardId = state.drawnCardId;
+    this.awaitingColor = state.awaitingColor;
+    this.turnSeq = state.turnSeq;
+    this.finished.push(...state.finished);
+    for (const [id, points] of state.points) this.points.set(id, points);
+    for (const id of state.removed) this.removed.add(id);
+    for (const id of state.called) this.called.add(id);
+    for (const id of state.catchable) this.catchable.add(id);
+    this.lastWild4 = state.lastWild4;
   }
 
   // ── Setup ───────────────────────────────────────────────────────────────
@@ -336,7 +405,7 @@ export class Round {
 
   /**
    * The round clock ran out: the lowest hand (by points, then by card count, then whoever isn't on
-   * turn, then seat order) finishes on the spot and scores everyone else's cards. The others play
+   * turn, then seat order) finishes on the spot, scores everyone else's cards and gives up its own. The others play
    * on; with two left, that ends the round.
    */
   endByTime(): string | null {
@@ -356,6 +425,10 @@ export class Round {
       winnerId,
       others.reduce((sum, id) => sum + handPoints(this.handOf(id)), 0),
     );
+    // They're out: their cards go under the draw pile, like a player leaving, so no one sees a
+    // winner still holding cards.
+    this.drawPile.unshift(...this.handOf(winnerId));
+    this.hands.set(winnerId, []);
     this.finished.push(winnerId);
     this.emit({ kind: "finish", playerId: winnerId, place: this.finished.length });
     if (this.isOver) {

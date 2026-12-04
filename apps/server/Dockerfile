@@ -15,7 +15,12 @@ COPY packages/shared/src packages/shared/src
 COPY apps/server/src apps/server/src
 
 ENV NODE_ENV=production \
-    PORT=4000
+    PORT=4000 \
+    STATE_FILE=/app/data/rooms.json
+
+# Rooms are saved here on shutdown and restored on boot, so deploys don't end games. Mount a
+# volume on it (docker-compose.yml does) so the file outlives the container.
+RUN mkdir -p /app/data && chown bun:bun /app/data
 
 USER bun
 EXPOSE 4000

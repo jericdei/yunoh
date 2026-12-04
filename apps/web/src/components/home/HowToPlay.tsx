@@ -39,7 +39,11 @@ export function HowToPlay() {
         ))}
       </ol>
       <p className="text-xs text-white/40">
-        Scoring: numbers count their face value, Skip/Reverse/+2 count 20, wilds count 50.
+        Scoring: numbers count their face value, Skip/Reverse/+2 count 20, wilds count 50. Scores add up over the
+        rounds; 👑 marks who's leading.
+        <br />
+        The <span className="rounded-full bg-white px-1 font-extrabold text-felt-950">D</span> marks the dealer: the
+        player to their left starts the round, and the deal moves one seat to the left every round.
       </p>
     </Panel>
   );

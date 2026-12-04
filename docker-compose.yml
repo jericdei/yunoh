@@ -10,6 +10,11 @@ services:
       - "4000"
     environment:
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    # Live rooms are saved here on shutdown and restored on boot, so a deploy doesn't end games.
+    volumes:
+      - rooms:/app/data
+    # Time to save the rooms after SIGTERM (it takes milliseconds; this is just headroom).
+    stop_grace_period: 30s
 
   web:
     build:
@@ -23,3 +28,6 @@ services:
     depends_on:
       server:
         condition: service_healthy
+
+volumes:
+  rooms:
