@@ -82,7 +82,9 @@ export interface RoomSnapshot {
   players: PlayerInfo[];
   table: TableView | null;
   timer: PhaseTimer | null;
-  /** Running once a round of 3+ players is down to the last two. */
+  /** The elimination clock: when it runs out the lowest hand takes the next place. */
+  roundTimer: PhaseTimer | null;
+  /** Running once a round of 3+ players is down to the last two (the round clock stops then). */
   showdown: PhaseTimer | null;
   lastRound: RoundResult | null;
 }

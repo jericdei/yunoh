@@ -88,7 +88,7 @@ export function Table() {
     <div className="flex min-h-0 flex-1 flex-col">
       <Seats />
       <div className="relative grid min-h-0 flex-1 place-items-center">
-        <ShowdownClock />
+        <RoundClock />
         <Piles canDraw={canDraw} onDraw={draw} />
       </div>
 
@@ -234,27 +234,33 @@ function Status({
   );
 }
 
-/** The last two players' clock, once a round of 3+ is down to them. */
-function ShowdownClock() {
+/**
+ * Whichever round clock is running: the elimination clock (lowest hand takes the next place) or,
+ * once a round of 3+ is down to two, the showdown (highest hand loses).
+ */
+function RoundClock() {
   const { room } = useRoom();
-  const { seconds } = useCountdown(room.showdown);
-  if (!room.showdown) return null;
+  const showdown = room.showdown !== null;
+  const timer = room.showdown ?? room.roundTimer;
+  const { seconds } = useCountdown(timer);
+  if (!timer) return null;
   const urgent = seconds <= 10;
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const rule = showdown ? "highest hand loses" : "lowest hand goes out";
   return (
     <div
       role="timer"
-      aria-label={`Showdown: ${seconds} seconds left, then the highest hand loses`}
+      aria-label={`${showdown ? "Showdown" : "Round timer"}: ${seconds} seconds left, then the ${rule}`}
       className={cn(
         "absolute top-1 left-1/2 z-10 flex -translate-x-1/2 animate-pop-in items-center gap-2 rounded-full px-3 py-1 text-sm font-bold whitespace-nowrap shadow-lg ring-1",
         urgent ? "animate-shake bg-coral text-white ring-white/30" : "bg-felt-800/95 text-white/85 ring-white/10",
       )}
     >
-      <span aria-hidden>⚔️</span>
-      <span className="font-display tracking-wide uppercase">Showdown</span>
+      <span aria-hidden>{showdown ? "⚔️" : "⏱️"}</span>
+      {showdown && <span className="font-display tracking-wide uppercase">Showdown</span>}
       <span className="font-mono tabular-nums">{clock}</span>
       <span className={cn("hidden text-xs font-semibold sm:inline", urgent ? "text-white/85" : "text-white/50")}>
-        highest hand loses
+        {rule}
       </span>
     </div>
   );

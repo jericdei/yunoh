@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import type { ClientMessage, RoomSnapshot, ServerMessage } from "@yunoh/shared";
 import { type PlayerConnection, Room } from "./Room";
+import type { Round } from "./Round";
 
 const rooms: Room[] = [];
 afterEach(() => {
@@ -168,20 +169,91 @@ describe("Room", () => {
     const cy = connect(room, "Cy");
     ana.send({ type: "start" });
     expect(ana.state().showdown).toBeNull();
+    expect(ana.state().roundTimer).toBeNull(); // Off by default.
     room.leave(cy.connection);
     expect(ana.state().showdown).toMatchObject({ totalMs: 60_000 });
     expect(ben.state().showdown).not.toBeNull();
   });
 
-  test("no showdown clock when it's turned off", () => {
+  test("no showdown in a two-player game, or when it's turned off", () => {
+    const duo = newRoom();
+    const ana = connect(duo, "Ana");
+    connect(duo, "Ben");
+    ana.send({ type: "start" });
+    expect(ana.state().showdown).toBeNull();
+
     const room = newRoom();
-    const ana = connect(room, "Ana");
+    const host = connect(room, "Ana");
     connect(room, "Ben");
     const cy = connect(room, "Cy");
-    ana.send({ type: "settings", settings: { showdownTime: 0 } });
-    ana.send({ type: "start" });
+    host.send({ type: "settings", settings: { showdownTime: 0 } });
+    host.send({ type: "start" });
     room.leave(cy.connection);
-    expect(ana.state().showdown).toBeNull();
+    expect(host.state().showdown).toBeNull();
+  });
+
+  test("the round clock knocks out the lowest hand each time it runs out, then starts over", () => {
+    jest.useFakeTimers();
+    try {
+      const room = newRoom();
+      const players = ["Ana", "Ben", "Cy", "Dee"].map((name) => connect(room, name));
+      const host = players[0]!;
+      host.send({ type: "settings", settings: { roundTime: 60, showdownTime: 30 } });
+      host.send({ type: "start" });
+      expect(host.state().roundTimer).toMatchObject({ totalMs: 60_000 });
+
+      jest.advanceTimersByTime(60_000);
+      let view = host.state();
+      expect(view.players.filter((p) => p.place !== null)).toHaveLength(1);
+      expect(view.roundTimer).toMatchObject({ totalMs: 60_000, remainingMs: 60_000 }); // Started over.
+
+      jest.advanceTimersByTime(60_000);
+      view = host.state();
+      expect(view.players.filter((p) => p.place !== null)).toHaveLength(2);
+      // Two left in a round of four: the showdown takes over from the round clock.
+      expect(view.roundTimer).toBeNull();
+      expect(view.showdown).toMatchObject({ totalMs: 30_000 });
+
+      jest.advanceTimersByTime(30_000);
+      view = host.state();
+      expect(view.phase).toBe("roundEnd");
+      expect(view.lastRound!.placements.map((p) => p.place)).toEqual([1, 2, 3, 4]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("the round clock starts over when a player empties their hand", () => {
+    jest.useFakeTimers();
+    try {
+      let now = 0;
+      const room = new Room("TEST", true, { now: () => now });
+      rooms.push(room);
+      // Four players, so one finishing still leaves three (two would start the showdown instead).
+      const players = ["Ana", "Ben", "Cy", "Dee"].map((name) => connect(room, name));
+      const host = players[0]!;
+      host.send({ type: "settings", settings: { roundTime: 60, turnTime: 60 } });
+      host.send({ type: "start" });
+      now += 40_000;
+      jest.advanceTimersByTime(40_000);
+
+      // Whoever's on turn holds a single wild and plays it.
+      const round = (room as unknown as { round: Round }).round;
+      const current = round.current!;
+      round.hands.set(current, [{ id: "last-wild", kind: "wild", color: null, value: null }]);
+      players.find((p) => p.state().selfId === current)!.send({ type: "play", cardIds: ["last-wild"], color: "red" });
+
+      const view = host.state();
+      expect(view.players.find((p) => p.id === current)!.place).toBe(1);
+      expect(view.roundTimer).toMatchObject({ remainingMs: 60_000 }); // Not 20s: it started over.
+
+      // And the old countdown is gone: 20s later nobody else has been knocked out.
+      now += 20_000;
+      jest.advanceTimersByTime(20_000);
+      expect(host.state().players.filter((p) => p.place !== null)).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("reactions reach everyone, with a short cooldown per player", () => {

@@ -44,9 +44,15 @@ actions = 20, wilds = 50). The host picks how many rounds; the highest total is 
 also three cards with a playable identical pair). Forget, and until your next
 turn anyone still playing can tap your avatar to give you +2 (a late press still saves you).
 
-**Showdown:** with 3+ players, once a round is down to the last two they get a clock (60 seconds by default;
-the host can change it or turn it off). When it runs out, the player holding more card points loses: the other
-takes the next place and scores those points. Equal points: fewer cards wins, then whoever isn't on turn.
+**1v1 showdown** (on by default): with 3+ players, once a round is down to the last two they get a clock
+(60 seconds by default). When it runs out, the player holding more card points loses: the other takes the
+next place and scores those points.
+
+**Round timer** (off by default): a clock that knocks a player out each time it runs out. The player holding
+the fewest card points takes the next place and scores everyone else's cards, then the clock starts over for
+the rest (it also starts over when someone empties their hand). When the 1v1 showdown is on, it takes over once two players are left.
+
+Equal points, for either clock: fewer cards wins, then whoever isn't on turn.
 
 **House rules** (host, in the lobby): stack +2s (on by default, never on a +4), stack +4s (on by
 default, also on top of a +2 chain), drop doubles: identical number cards together (off by default).

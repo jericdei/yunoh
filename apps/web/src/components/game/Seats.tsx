@@ -1,6 +1,7 @@
 "use client";
 
 import type { PlayerInfo } from "@yunoh/shared";
+import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { CardBack } from "@/components/cards/PlayingCard";
@@ -40,7 +41,7 @@ export function Seats() {
 }
 
 function Seat({ player }: { player: PlayerInfo }) {
-  const { room, send, isActive } = useRoom();
+  const { room, send, isActive, isHost } = useRoom();
   const table = room.table;
   const isTurn = table?.turnId === player.id;
   const canCatch = player.isCatchable && isActive;
@@ -55,6 +56,21 @@ function Seat({ player }: { player: PlayerInfo }) {
 
   return (
     <div className="relative flex w-[4.6rem] shrink-0 flex-col items-center gap-1 sm:w-24">
+      {isHost && (
+        <button
+          type="button"
+          onClick={() => {
+            if (window.confirm(`Kick ${player.name} from the room? Their cards go back in the deck.`)) {
+              send({ type: "kick", playerId: player.id });
+            }
+          }}
+          aria-label={`Kick ${player.name}`}
+          title={`Kick ${player.name}`}
+          className="absolute -top-1 right-0 z-10 grid size-5 place-items-center rounded-full bg-felt-800 text-white/50 ring-1 ring-white/15 transition hover:bg-coral hover:text-white sm:right-2"
+        >
+          <X className="size-3" />
+        </button>
+      )}
       <button
         type="button"
         ref={anchorRef(`seat:${player.id}`)}

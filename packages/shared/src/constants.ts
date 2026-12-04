@@ -40,6 +40,11 @@ export const LIMITS = {
    * loses. 0 turns it off.
    */
   showdownTime: { min: 30, max: 300 },
+  /**
+   * Seconds on the elimination clock: each time it runs out the lowest hand takes the next place
+   * and it starts again for the rest. 0 turns it off.
+   */
+  roundTime: { min: 30, max: 600 },
   /** Characters in one chat message. */
   chatLength: 200,
 } as const;

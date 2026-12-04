@@ -12,7 +12,7 @@ import { anchorRef } from "./anchors";
 import { CopyInvite } from "./CopyInvite";
 import { useRoom } from "./RoomContext";
 
-type NumericSetting = keyof Pick<RoomSettings, "rounds" | "turnTime" | "maxPlayers" | "showdownTime">;
+type NumericSetting = keyof Pick<RoomSettings, "rounds" | "turnTime" | "maxPlayers" | "showdownTime" | "roundTime">;
 type RuleSetting = keyof Pick<RoomSettings, "stackDrawTwo" | "stackDrawFour" | "multiDrop">;
 
 const NUMERIC_SETTINGS: { key: NumericSetting; label: string; options: number[]; format?: (n: number) => string }[] = [
@@ -26,9 +26,16 @@ const NUMERIC_SETTINGS: { key: NumericSetting; label: string; options: number[];
   { key: "maxPlayers", label: "Players", options: range(LIMITS.maxPlayers.min, LIMITS.maxPlayers.max) },
   {
     key: "showdownTime",
-    label: "Showdown",
+    label: "1v1 showdown",
     options: [0, 30, 45, 60, 90, 120, 180],
     format: (n) => (n === 0 ? "Off" : `${n}s`),
+  },
+  {
+    key: "roundTime",
+    label: "Round timer",
+    options: [0, 60, 90, 120, 180, 240, 300, 420, 600],
+    // 90 → "1½ min".
+    format: (n) => (n === 0 ? "Off" : `${String(n / 60).replace(".5", "½")} min`),
   },
 ];
 
@@ -96,7 +103,7 @@ export function Lobby() {
         <Panel className="space-y-4 p-4">
           <PanelTitle>Game settings</PanelTitle>
           <fieldset disabled={!isHost} className="space-y-4">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {NUMERIC_SETTINGS.map(({ key, label, options, format = String }) => (
                 <label key={key} className="space-y-1">
                   <span className="text-[11px] font-semibold tracking-wide text-white/50 uppercase">{label}</span>
@@ -115,7 +122,9 @@ export function Lobby() {
               ))}
             </div>
             <p className="-mt-2 text-xs text-white/45">
-              Showdown: with 3+ players, the last two get this long to finish. Then the highest hand loses.
+              1v1 showdown: with 3+ players, the last two get this long, then the highest hand loses.
+              <br />
+              Round timer: each time it runs out, the lowest hand takes the next place and it starts over.
             </p>
 
             <div className="space-y-2">

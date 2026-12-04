@@ -335,26 +335,41 @@ export class Round {
   }
 
   /**
-   * The showdown clock ran out with two players left: the lower hand (by points, then by card
-   * count, then whoever isn't on turn) takes the next place and scores the other's cards, which
-   * ends the round with the other one last.
+   * The round clock ran out: the lowest hand (by points, then by card count, then whoever isn't on
+   * turn, then seat order) finishes on the spot and scores everyone else's cards. The others play
+   * on; with two left, that ends the round.
    */
-  endShowdown(): { winnerId: string; loserId: string } | null {
-    const [a, b] = this.activeIds;
-    if (!a || !b || this.activeIds.length !== 2) return null;
+  endByTime(): string | null {
+    const active = this.activeIds;
+    if (active.length < 2) return null;
     const rank = (id: string) => [handPoints(this.handOf(id)), this.handOf(id).length, this.current === id ? 1 : 0];
-    const [ra, rb] = [rank(a), rank(b)];
-    const diff = ra.findIndex((value, i) => value !== rb[i]);
-    const aWins = diff !== -1 && ra[diff]! < rb[diff]!;
-    const [winnerId, loserId] = aWins ? [a, b] : [b, a];
+    const lower = (a: number[], b: number[]) => {
+      const i = a.findIndex((value, index) => value !== b[index]);
+      return i !== -1 && a[i]! < b[i]!;
+    };
+    const winnerId = active.reduce((best, id) => (lower(rank(id), rank(best)) ? id : best));
 
+    const others = active.filter((id) => id !== winnerId);
     this.called.delete(winnerId);
     this.catchable.delete(winnerId);
-    this.points.set(winnerId, handPoints(this.handOf(loserId)));
+    this.points.set(
+      winnerId,
+      others.reduce((sum, id) => sum + handPoints(this.handOf(id)), 0),
+    );
     this.finished.push(winnerId);
     this.emit({ kind: "finish", playerId: winnerId, place: this.finished.length });
-    this.endIfOver();
-    return { winnerId, loserId };
+    if (this.isOver) {
+      this.endIfOver();
+      return winnerId;
+    }
+    if (this.current === winnerId) {
+      // Their turn ends with them: like a player leaving, any pending +2/+4 passes on.
+      this.drawnCardId = null;
+      this.awaitingColor = false;
+      this.color ??= pickOne(CARD_COLORS, this.random);
+      this.beginTurn(this.nextFrom(winnerId, 1));
+    }
+    return winnerId;
   }
 
   /** The player left the room: their cards go under the draw pile and play continues without them. */

@@ -21,6 +21,8 @@ export const roomSettingsSchema = z.object({
   maxPlayers: intInRange(LIMITS.maxPlayers),
   /** 0 = off. */
   showdownTime: z.union([z.literal(0), intInRange(LIMITS.showdownTime)]),
+  /** 0 = off. */
+  roundTime: z.union([z.literal(0), intInRange(LIMITS.roundTime)]),
   stackDrawTwo: z.boolean(),
   stackDrawFour: z.boolean(),
   multiDrop: z.boolean(),
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: z.infer<typeof roomSettingsSchema> = {
   turnTime: 30,
   maxPlayers: 8,
   showdownTime: 60,
+  roundTime: 0,
   stackDrawTwo: true,
   stackDrawFour: true,
   multiDrop: false,

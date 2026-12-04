@@ -55,6 +55,13 @@ export type JoinResult = { ok: true } | { ok: false; error: string };
 const TAKEOVER_REASON = "You opened this room in another tab.";
 const KICKED_REASON = "The host removed you from this room.";
 
+/** 1 → "1st", 2 → "2nd", 11 → "11th". */
+function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
+}
+
 /** How long a disconnected player keeps their seat before they're removed from the room. */
 export const AWAY_TIMEOUT_MS = 5 * 60_000;
 
@@ -72,7 +79,12 @@ export class Room {
   private readonly timers = new Scheduler();
   /** The turn clock, separate from phase timers so it can restart on every turn. */
   private readonly turnTimer = new Scheduler();
-  /** The showdown clock: the last two players of a round of 3+ get `settings.showdownTime`. */
+  /** The elimination clock (`settings.roundTime`): restarts every time it knocks a player out. */
+  private readonly roundTimer = new Scheduler();
+  private roundClock: { endsAt: number; totalMs: number } | null = null;
+  /** How many players had finished when the round clock last (re)started. */
+  private roundClockFinished = 0;
+  /** The last two players' clock (`settings.showdownTime`), in rounds dealt to 3+. */
   private readonly showdownTimer = new Scheduler();
   private showdown: { endsAt: number; totalMs: number } | null = null;
   private readonly awayTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -203,6 +215,7 @@ export class Room {
   dispose(): void {
     this.timers.clear();
     this.turnTimer.clear();
+    this.roundTimer.clear();
     this.showdownTimer.clear();
     for (const handle of this.awayTimers.values()) clearTimeout(handle);
     this.awayTimers.clear();
@@ -360,6 +373,7 @@ export class Room {
       random: this.deps.random,
       onEvent: (event) => this.broadcast({ type: "event", event }),
     });
+    this.startRoundClock(this.round);
     this.afterAction();
   }
 
@@ -368,23 +382,53 @@ export class Room {
     const round = this.round;
     if (this.phase !== "playing" || !round) return this.broadcastState();
     if (round.isOver) return this.endRound(round);
+    // Someone emptied their hand: the round clock starts over for the rest.
+    if (this.roundClock && round.finished.length !== this.roundClockFinished) this.startRoundClock(round);
     this.startShowdown(round);
     this.syncTurnClock();
     this.broadcastState();
   }
 
-  /** A round dealt to 3+ players is down to two: start the showdown clock (once per round). */
+  /**
+   * The elimination clock: when it runs out the lowest hand takes the next place. It starts over
+   * whenever a player goes out, by the clock or by emptying their hand (until the round ends or
+   * the showdown takes over).
+   */
+  private startRoundClock(round: Round): void {
+    const seconds = this.settings.roundTime;
+    if (seconds === 0) return;
+    this.roundTimer.clear();
+    this.roundClockFinished = round.finished.length;
+    const totalMs = seconds * 1000;
+    this.roundClock = { endsAt: this.now() + totalMs, totalMs };
+    this.roundTimer.after(totalMs, () => {
+      if (this.round !== round || this.phase !== "playing") return;
+      this.roundClock = null;
+      const winnerId = round.endByTime();
+      if (winnerId) {
+        const name = this.players.get(winnerId)?.name ?? "Someone";
+        this.notice(`Time's up! ${name} has the lowest hand: ${ordinal(round.finished.length)} place`, "success");
+      }
+      if (!round.isOver && !this.showdown) this.startRoundClock(round);
+      this.afterAction();
+    });
+  }
+
+  /** A round dealt to 3+ players is down to two: the showdown clock (once per round) replaces the round clock. */
   private startShowdown(round: Round): void {
     const seconds = this.settings.showdownTime;
     if (this.showdown || seconds === 0 || round.hands.size <= 2 || round.activeIds.length !== 2) return;
+    this.roundTimer.clear();
+    this.roundClock = null;
     const totalMs = seconds * 1000;
     this.showdown = { endsAt: this.now() + totalMs, totalMs };
     this.notice(`Showdown! ${seconds}s left, then the highest hand loses`, "info");
     this.showdownTimer.after(totalMs, () => {
       if (this.round !== round || this.phase !== "playing") return;
-      const result = round.endShowdown();
-      if (result) {
-        const loser = this.players.get(result.loserId)?.name ?? "Someone";
+      round.endByTime(); // With two left: the lower hand finishes, the other is last.
+      const loserId = round.activeIds[0];
+      if (loserId) {
+        const loser = this.players.get(loserId)?.name ?? "Someone";
         this.notice(`Time's up! ${loser} holds the highest hand`, "danger");
       }
       this.afterAction();
@@ -465,6 +509,8 @@ export class Room {
   private setPhase(phase: Phase, durationMs?: number, onTimeout?: () => void): void {
     this.timers.clear();
     this.turnTimer.clear();
+    this.roundTimer.clear();
+    this.roundClock = null;
     this.showdownTimer.clear();
     this.showdown = null;
     this.phase = phase;
@@ -536,6 +582,10 @@ export class Room {
       timer: this.deadline
         ? { remainingMs: Math.max(0, this.deadline.endsAt - this.now()), totalMs: this.deadline.totalMs }
         : null,
+      roundTimer:
+        this.roundClock && round
+          ? { remainingMs: Math.max(0, this.roundClock.endsAt - this.now()), totalMs: this.roundClock.totalMs }
+          : null,
       showdown:
         this.showdown && round
           ? { remainingMs: Math.max(0, this.showdown.endsAt - this.now()), totalMs: this.showdown.totalMs }
