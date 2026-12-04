@@ -72,6 +72,9 @@ export class Room {
   private readonly timers = new Scheduler();
   /** The turn clock, separate from phase timers so it can restart on every turn. */
   private readonly turnTimer = new Scheduler();
+  /** The showdown clock: the last two players of a round of 3+ get `settings.showdownTime`. */
+  private readonly showdownTimer = new Scheduler();
+  private showdown: { endsAt: number; totalMs: number } | null = null;
   private readonly awayTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly now: () => number;
   private settings: RoomSettings = structuredClone(DEFAULT_SETTINGS);
@@ -200,6 +203,7 @@ export class Room {
   dispose(): void {
     this.timers.clear();
     this.turnTimer.clear();
+    this.showdownTimer.clear();
     for (const handle of this.awayTimers.values()) clearTimeout(handle);
     this.awayTimers.clear();
   }
@@ -364,8 +368,27 @@ export class Room {
     const round = this.round;
     if (this.phase !== "playing" || !round) return this.broadcastState();
     if (round.isOver) return this.endRound(round);
+    this.startShowdown(round);
     this.syncTurnClock();
     this.broadcastState();
+  }
+
+  /** A round dealt to 3+ players is down to two: start the showdown clock (once per round). */
+  private startShowdown(round: Round): void {
+    const seconds = this.settings.showdownTime;
+    if (this.showdown || seconds === 0 || round.hands.size <= 2 || round.activeIds.length !== 2) return;
+    const totalMs = seconds * 1000;
+    this.showdown = { endsAt: this.now() + totalMs, totalMs };
+    this.notice(`Showdown! ${seconds}s left, then the highest hand loses`, "info");
+    this.showdownTimer.after(totalMs, () => {
+      if (this.round !== round || this.phase !== "playing") return;
+      const result = round.endShowdown();
+      if (result) {
+        const loser = this.players.get(result.loserId)?.name ?? "Someone";
+        this.notice(`Time's up! ${loser} holds the highest hand`, "danger");
+      }
+      this.afterAction();
+    });
   }
 
   /**
@@ -442,6 +465,8 @@ export class Room {
   private setPhase(phase: Phase, durationMs?: number, onTimeout?: () => void): void {
     this.timers.clear();
     this.turnTimer.clear();
+    this.showdownTimer.clear();
+    this.showdown = null;
     this.phase = phase;
     this.deadline = durationMs ? { endsAt: this.now() + durationMs, totalMs: durationMs } : null;
     if (durationMs && onTimeout) this.timers.after(durationMs, onTimeout);
@@ -511,6 +536,10 @@ export class Room {
       timer: this.deadline
         ? { remainingMs: Math.max(0, this.deadline.endsAt - this.now()), totalMs: this.deadline.totalMs }
         : null,
+      showdown:
+        this.showdown && round
+          ? { remainingMs: Math.max(0, this.showdown.endsAt - this.now()), totalMs: this.showdown.totalMs }
+          : null,
       lastRound: this.phase === "playing" ? null : this.lastRound,
     };
   }

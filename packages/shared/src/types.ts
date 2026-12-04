@@ -82,6 +82,8 @@ export interface RoomSnapshot {
   players: PlayerInfo[];
   table: TableView | null;
   timer: PhaseTimer | null;
+  /** Running once a round of 3+ players is down to the last two. */
+  showdown: PhaseTimer | null;
   lastRound: RoundResult | null;
 }
 

@@ -2,9 +2,10 @@
 
 import { useAppHeight } from "@/hooks/useAppHeight";
 import { Bubbles } from "./Bubbles";
-import { ChatSidebar } from "./Chat";
+import { ChatDock, ChatSidebar, useChatSound } from "./Chat";
 import { FlyLayer } from "./FlyLayer";
 import { Lobby } from "./Lobby";
+import { ReactionBar } from "./Reactions";
 import { Champion, RoundResults } from "./Results";
 import { useRoom } from "./RoomContext";
 import { Splash } from "./Splash";
@@ -16,6 +17,7 @@ import { TopBar } from "./TopBar";
 export function GameScreen() {
   useAppHeight();
   const { room } = useRoom();
+  useChatSound();
 
   return (
     // From `lg` up the chat sits beside the table, so the screen grows by its width (w-80 = 20rem).
@@ -30,6 +32,8 @@ export function GameScreen() {
         {room.phase === "playing" && room.table && <Table />}
         {room.phase === "roundEnd" && <RoundResults />}
         {room.phase === "gameEnd" && <Champion />}
+        <ReactionBar />
+        <ChatDock />
       </div>
       <ChatSidebar />
       <FlyLayer />

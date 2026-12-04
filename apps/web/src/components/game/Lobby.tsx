@@ -1,7 +1,8 @@
 "use client";
 
 import { LIMITS, MIN_PLAYERS_TO_START, type RoomSettings } from "@yunoh/shared";
-import { Crown, Play, X } from "lucide-react";
+import { Check, Crown, Pencil, Play, X } from "lucide-react";
+import { useRef, useState } from "react";
 import { AvatarBadge } from "@/components/ui/AvatarBadge";
 import { Button } from "@/components/ui/Button";
 import { Panel, PanelTitle } from "@/components/ui/Panel";
@@ -11,7 +12,7 @@ import { anchorRef } from "./anchors";
 import { CopyInvite } from "./CopyInvite";
 import { useRoom } from "./RoomContext";
 
-type NumericSetting = keyof Pick<RoomSettings, "rounds" | "turnTime" | "maxPlayers">;
+type NumericSetting = keyof Pick<RoomSettings, "rounds" | "turnTime" | "maxPlayers" | "showdownTime">;
 type RuleSetting = keyof Pick<RoomSettings, "stackDrawTwo" | "stackDrawFour" | "multiDrop">;
 
 const NUMERIC_SETTINGS: { key: NumericSetting; label: string; options: number[]; format?: (n: number) => string }[] = [
@@ -23,6 +24,12 @@ const NUMERIC_SETTINGS: { key: NumericSetting; label: string; options: number[];
     format: (n) => `${n}s`,
   },
   { key: "maxPlayers", label: "Players", options: range(LIMITS.maxPlayers.min, LIMITS.maxPlayers.max) },
+  {
+    key: "showdownTime",
+    label: "Showdown",
+    options: [0, 30, 45, 60, 90, 120, 180],
+    format: (n) => (n === 0 ? "Off" : `${n}s`),
+  },
 ];
 
 const RULES: { key: RuleSetting; label: string; description: string }[] = [
@@ -65,10 +72,11 @@ export function Lobby() {
                 <span ref={anchorRef(`seat:${player.id}`)} className="shrink-0">
                   <AvatarBadge avatar={player.avatar} size="sm" className={cn(player.isAway && "opacity-40")} />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-                  {player.name}
-                  {player.id === self.id && <span className="text-white/40"> (you)</span>}
-                </span>
+                {player.id === self.id ? (
+                  <SelfName name={player.name} />
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">{player.name}</span>
+                )}
                 {player.isHost && <Crown className="size-4 shrink-0 text-amber-300" aria-label="Host" />}
                 {isHost && !player.isHost && (
                   <button
@@ -88,7 +96,7 @@ export function Lobby() {
         <Panel className="space-y-4 p-4">
           <PanelTitle>Game settings</PanelTitle>
           <fieldset disabled={!isHost} className="space-y-4">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {NUMERIC_SETTINGS.map(({ key, label, options, format = String }) => (
                 <label key={key} className="space-y-1">
                   <span className="text-[11px] font-semibold tracking-wide text-white/50 uppercase">{label}</span>
@@ -106,6 +114,9 @@ export function Lobby() {
                 </label>
               ))}
             </div>
+            <p className="-mt-2 text-xs text-white/45">
+              Showdown: with 3+ players, the last two get this long to finish. Then the highest hand loses.
+            </p>
 
             <div className="space-y-2">
               <span className="text-[11px] font-semibold tracking-wide text-white/50 uppercase">House rules</span>
@@ -146,5 +157,80 @@ export function Lobby() {
         )}
       </div>
     </div>
+  );
+}
+
+/** Your own name in the player list. Tap it (or the pencil) to change it. */
+function SelfName({ name }: { name: string }) {
+  const { rename } = useRoom();
+  const [editing, setEditing] = useState(false);
+  /** Set by Escape, so the blur that follows doesn't save. */
+  const cancelled = useRef(false);
+  const startEditing = () => {
+    cancelled.current = false;
+    setEditing(true);
+  };
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={startEditing}
+        title="Change your name"
+        className="group flex min-w-0 flex-1 items-center gap-1 text-left text-sm font-semibold"
+      >
+        <span className="truncate">{name}</span>
+        <span className="shrink-0 text-white/40">(you)</span>
+        <Pencil
+          aria-label="Change your name"
+          className="size-3.5 shrink-0 text-white/40 transition group-hover:text-white"
+        />
+      </button>
+    );
+  }
+
+  // Uncontrolled, like the chat box: room updates re-render this while you type.
+  const save = (input: HTMLInputElement) => {
+    if (!cancelled.current) rename(input.value); // Ignores blank or unchanged names.
+    cancelled.current = true; // Saved once: a blur while closing mustn't send it again.
+    setEditing(false);
+  };
+  return (
+    <form
+      className="flex min-w-0 flex-1 items-center gap-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save(e.currentTarget.elements.namedItem("name") as HTMLInputElement);
+      }}
+    >
+      <input
+        name="name"
+        defaultValue={name}
+        maxLength={LIMITS.nameLength}
+        aria-label="Your name"
+        // biome-ignore lint/a11y/noAutofocus: opened by tapping the name, so focus belongs here
+        autoFocus
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={(e) => save(e.currentTarget)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            cancelled.current = true;
+            setEditing(false);
+          }
+        }}
+        autoComplete="off"
+        enterKeyHint="done"
+        // 16px stops iOS from zooming in.
+        className="h-8 min-w-0 flex-1 rounded-lg border border-sun/50 bg-black/30 px-2 text-base font-semibold outline-none sm:text-sm"
+      />
+      <button
+        type="submit"
+        aria-label="Save name"
+        onPointerDown={(e) => e.preventDefault()}
+        className="grid size-8 shrink-0 place-items-center rounded-lg bg-sun text-felt-950"
+      >
+        <Check className="size-4" />
+      </button>
+    </form>
   );
 }

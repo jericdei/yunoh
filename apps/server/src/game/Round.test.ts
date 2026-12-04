@@ -378,6 +378,43 @@ describe("the buzzer", () => {
   });
 });
 
+describe("the showdown", () => {
+  test("time's up: the lower hand takes the next place and scores the other's cards", () => {
+    const { round, events } = setup({ hands: [[], [], []] });
+    setHand(round, "p0", [num("red", 1)]);
+    round.called.add("p0");
+    round.play("p0", [round.handOf("p0")[0]!.id]);
+    setHand(round, "p1", [num("blue", 9), card("wild")]); // 59 points
+    setHand(round, "p2", [num("blue", 2), num("green", 3), num("yellow", 4)]); // 9 points
+    expect(round.endShowdown()).toEqual({ winnerId: "p2", loserId: "p1" });
+    expect(round.finished).toEqual(["p0", "p2"]);
+    expect(round.points.get("p2")).toBe(59);
+    expect(round.isOver).toBe(true);
+    expect(events).toContainEqual({ kind: "finish", playerId: "p2", place: 2 });
+  });
+
+  test("equal points: fewer cards wins, then whoever isn't on turn", () => {
+    const { round } = setup({ hands: [[], [], []] });
+    round.hands.set("p0", []);
+    round.finished.push("p0");
+    setHand(round, "p1", [num("blue", 5)]);
+    setHand(round, "p2", [num("blue", 2), num("green", 3)]);
+    expect(round.endShowdown()?.winnerId).toBe("p1");
+
+    const tie = setup({ hands: [[], [], []] });
+    tie.round.finished.push("p2");
+    setHand(tie.round, "p0", [num("blue", 5)]);
+    setHand(tie.round, "p1", [num("red", 5)]);
+    expect(tie.round.current).toBe("p0");
+    expect(tie.round.endShowdown()?.winnerId).toBe("p1");
+  });
+
+  test("only with exactly two players left", () => {
+    const { round } = setup({ hands: [[], [], []] });
+    expect(round.endShowdown()).toBeNull();
+  });
+});
+
 describe("finishing and placements", () => {
   test("players drop out in order until one is left, scoring the cards others hold", () => {
     const last0 = num("red", 1);

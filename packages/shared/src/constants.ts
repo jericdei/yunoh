@@ -35,6 +35,11 @@ export const LIMITS = {
   turnTime: { min: 10, max: 60 },
   /** 108 cards, 7 each: 10 players still leaves a draw pile. */
   maxPlayers: { min: 2, max: 10 },
+  /**
+   * Seconds the last two players get once a round of 3+ is down to them; then the higher hand
+   * loses. 0 turns it off.
+   */
+  showdownTime: { min: 30, max: 300 },
   /** Characters in one chat message. */
   chatLength: 200,
 } as const;

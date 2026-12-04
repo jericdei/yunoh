@@ -334,6 +334,29 @@ export class Round {
     if (this.current === id && this.drawnCardId) this.pass(id);
   }
 
+  /**
+   * The showdown clock ran out with two players left: the lower hand (by points, then by card
+   * count, then whoever isn't on turn) takes the next place and scores the other's cards, which
+   * ends the round with the other one last.
+   */
+  endShowdown(): { winnerId: string; loserId: string } | null {
+    const [a, b] = this.activeIds;
+    if (!a || !b || this.activeIds.length !== 2) return null;
+    const rank = (id: string) => [handPoints(this.handOf(id)), this.handOf(id).length, this.current === id ? 1 : 0];
+    const [ra, rb] = [rank(a), rank(b)];
+    const diff = ra.findIndex((value, i) => value !== rb[i]);
+    const aWins = diff !== -1 && ra[diff]! < rb[diff]!;
+    const [winnerId, loserId] = aWins ? [a, b] : [b, a];
+
+    this.called.delete(winnerId);
+    this.catchable.delete(winnerId);
+    this.points.set(winnerId, handPoints(this.handOf(loserId)));
+    this.finished.push(winnerId);
+    this.emit({ kind: "finish", playerId: winnerId, place: this.finished.length });
+    this.endIfOver();
+    return { winnerId, loserId };
+  }
+
   /** The player left the room: their cards go under the draw pile and play continues without them. */
   remove(id: string): void {
     if (!this.hands.has(id) || this.removed.has(id)) return;

@@ -161,6 +161,29 @@ describe("Room", () => {
     expect(chats(cy.inbox)).toEqual(["Ana: good luck!"]);
   });
 
+  test("a round of three that's down to two starts the showdown clock", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    const ben = connect(room, "Ben");
+    const cy = connect(room, "Cy");
+    ana.send({ type: "start" });
+    expect(ana.state().showdown).toBeNull();
+    room.leave(cy.connection);
+    expect(ana.state().showdown).toMatchObject({ totalMs: 60_000 });
+    expect(ben.state().showdown).not.toBeNull();
+  });
+
+  test("no showdown clock when it's turned off", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    connect(room, "Ben");
+    const cy = connect(room, "Cy");
+    ana.send({ type: "settings", settings: { showdownTime: 0 } });
+    ana.send({ type: "start" });
+    room.leave(cy.connection);
+    expect(ana.state().showdown).toBeNull();
+  });
+
   test("reactions reach everyone, with a short cooldown per player", () => {
     let now = 0;
     const room = new Room("TEST", true, { now: () => now });

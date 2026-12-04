@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { useCountdown } from "@/hooks/useCountdown";
+import { cn } from "@/lib/cn";
 import { sound } from "@/lib/sound";
 import { Buzzer } from "./Buzzer";
 import { ColorPicker } from "./ColorPicker";
@@ -86,11 +87,12 @@ export function Table() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Seats />
-      <div className="grid min-h-0 flex-1 place-items-center">
+      <div className="relative grid min-h-0 flex-1 place-items-center">
+        <ShowdownClock />
         <Piles canDraw={canDraw} onDraw={draw} />
       </div>
 
-      <div className="relative z-10 space-y-1 pb-[max(env(safe-area-inset-bottom),0.25rem)]">
+      <div className="relative z-10 space-y-1 pb-1 lg:pb-[max(env(safe-area-inset-bottom),0.25rem)]">
         <AnimatePresence>
           {self.isCatchable && (
             <motion.p
@@ -228,6 +230,32 @@ function Status({
         {text}
       </p>
       <div className="flex gap-2">{actions}</div>
+    </div>
+  );
+}
+
+/** The last two players' clock, once a round of 3+ is down to them. */
+function ShowdownClock() {
+  const { room } = useRoom();
+  const { seconds } = useCountdown(room.showdown);
+  if (!room.showdown) return null;
+  const urgent = seconds <= 10;
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return (
+    <div
+      role="timer"
+      aria-label={`Showdown: ${seconds} seconds left, then the highest hand loses`}
+      className={cn(
+        "absolute top-1 left-1/2 z-10 flex -translate-x-1/2 animate-pop-in items-center gap-2 rounded-full px-3 py-1 text-sm font-bold whitespace-nowrap shadow-lg ring-1",
+        urgent ? "animate-shake bg-coral text-white ring-white/30" : "bg-felt-800/95 text-white/85 ring-white/10",
+      )}
+    >
+      <span aria-hidden>⚔️</span>
+      <span className="font-display tracking-wide uppercase">Showdown</span>
+      <span className="font-mono tabular-nums">{clock}</span>
+      <span className={cn("hidden text-xs font-semibold sm:inline", urgent ? "text-white/85" : "text-white/50")}>
+        highest hand loses
+      </span>
     </div>
   );
 }
