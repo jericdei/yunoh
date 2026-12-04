@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Logo } from "@/components/ui/Logo";
 import { AudioToggles } from "./AudioToggles";
+import { Chat } from "./Chat";
 import { useRoom } from "./RoomContext";
 
 export function TopBar() {
@@ -29,6 +30,7 @@ export function TopBar() {
         </span>
       )}
       <div className="flex-1" />
+      <Chat />
       <AudioToggles />
       <button
         type="button"

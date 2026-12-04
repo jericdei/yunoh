@@ -143,4 +143,36 @@ describe("Room", () => {
     expect(again.state().table!.hand.map((c) => c.id)).toEqual(hand);
     expect(again.state().players).toHaveLength(2);
   });
+
+  test("chat reaches everyone, and people who join later get the history", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    const ben = connect(room, "Ben");
+    ana.send({ type: "chat", text: "good luck!" });
+
+    const chats = (inbox: ServerMessage[]) =>
+      inbox.flatMap((m) => (m.type === "chat" ? m.messages.map((c) => `${c.name}: ${c.text}`) : []));
+    expect(chats(ana.inbox)).toEqual(["Ana: good luck!"]);
+    expect(chats(ben.inbox)).toEqual(["Ana: good luck!"]);
+
+    const cy = connect(room, "Cy");
+    const history = cy.inbox.find((m) => m.type === "chat");
+    expect(history?.type === "chat" && history.history).toBe(true);
+    expect(chats(cy.inbox)).toEqual(["Ana: good luck!"]);
+  });
+
+  test("chat is rate limited per player", () => {
+    let now = 0;
+    const room = new Room("TEST", true, { now: () => now });
+    rooms.push(room);
+    const ana = connect(room, "Ana");
+    for (let i = 0; i < 6; i++) ana.send({ type: "chat", text: `hi ${i}` });
+    const sent = () => ana.inbox.filter((m) => m.type === "chat" && !m.history).length;
+    expect(sent()).toBe(5);
+    expect(ana.inbox.at(-1)?.type).toBe("error");
+
+    now += 5_000;
+    ana.send({ type: "chat", text: "again" });
+    expect(sent()).toBe(6);
+  });
 });

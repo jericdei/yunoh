@@ -72,6 +72,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("catch"), playerId: id }),
   /** Challenge the Wild +4 you're facing: was it played while holding the active color? */
   z.object({ type: z.literal("challenge") }),
+  /** Say something to the table. Works in every phase. */
+  z.object({ type: z.literal("chat"), text: z.string().trim().min(1).max(LIMITS.chatLength) }),
 ]);
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;

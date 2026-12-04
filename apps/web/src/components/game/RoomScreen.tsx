@@ -50,7 +50,7 @@ function ConnectedRoom({
   profile: Profile;
   onProfileChange: (profile: Profile) => void;
 }) {
-  const { room, status, error, bus, send } = useRoomConnection(code, profile);
+  const { room, status, error, bus, send, chat } = useRoomConnection(code, profile);
   useGameSounds(room, bus);
   useBackGuard(() => send({ type: "leave" }));
   const rename = useCallback(
@@ -90,7 +90,7 @@ function ConnectedRoom({
     );
 
   return (
-    <RoomProvider room={room} send={send} bus={bus} rename={rename}>
+    <RoomProvider room={room} send={send} bus={bus} rename={rename} chat={chat}>
       <GameScreen />
       {status === "reconnecting" && (
         <div

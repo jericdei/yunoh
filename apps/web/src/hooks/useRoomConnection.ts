@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type ChatMessage,
   CLOSE_CODE_KICKED,
   CLOSE_CODE_REPLACED,
   type ClientMessage,
@@ -14,6 +15,8 @@ import type { Profile } from "@/lib/profile";
 import { getSessionToken } from "@/lib/session";
 
 const RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000];
+/** Chat messages kept on the client. */
+const CHAT_KEEP = 100;
 
 /**
  * - `connecting`: first attempt to join.
@@ -57,6 +60,7 @@ export function useRoomConnection(code: string, profile: Profile | null) {
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [error, setError] = useState<string | null>(null);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
   const [bus] = useState(() => new EventBus());
   const socketRef = useRef<WebSocket | null>(null);
   // Read at (re)join time, so renaming in the room doesn't tear down the connection.
@@ -105,6 +109,15 @@ export function useRoomConnection(code: string, profile: Profile | null) {
           case "event":
             bus.emit(message.event);
             break;
+          case "chat": {
+            const incoming = message.messages;
+            setChat((prev) => {
+              if (message.history) return incoming;
+              const lastId = prev.at(-1)?.id ?? 0;
+              return [...prev, ...incoming.filter((m) => m.id > lastId)].slice(-CHAT_KEEP);
+            });
+            break;
+          }
           case "error":
             if (joined) bus.emit({ kind: "notice", text: message.message, tone: "warning" });
             else {
@@ -167,5 +180,5 @@ export function useRoomConnection(code: string, profile: Profile | null) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   }, []);
 
-  return { room, status, error, bus, send };
+  return { room, status, error, bus, send, chat };
 }

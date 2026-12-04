@@ -22,6 +22,7 @@ const SAMPLES = [
   "correct-other",
   "close",
   "tick",
+  "chat",
   "yunoh",
 ] as const;
 type Sample = (typeof SAMPLES)[number];

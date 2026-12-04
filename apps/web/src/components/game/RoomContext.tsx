@@ -1,6 +1,6 @@
 "use client";
 
-import type { ClientMessage, GameEvent, PlayerInfo, RoomSnapshot } from "@yunoh/shared";
+import type { ChatMessage, ClientMessage, GameEvent, PlayerInfo, RoomSnapshot } from "@yunoh/shared";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
 import type { EventBus } from "@/hooks/useRoomConnection";
 
@@ -14,6 +14,8 @@ interface RoomContextValue {
   send: (message: ClientMessage) => void;
   bus: EventBus;
   rename: (name: string) => void;
+  /** Oldest first. */
+  chat: ChatMessage[];
 }
 
 const RoomContext = createContext<RoomContextValue | null>(null);
@@ -23,12 +25,14 @@ export function RoomProvider({
   send,
   bus,
   rename,
+  chat,
   children,
 }: {
   room: RoomSnapshot;
   send: RoomContextValue["send"];
   bus: EventBus;
   rename: RoomContextValue["rename"];
+  chat: ChatMessage[];
   children: ReactNode;
 }) {
   const value = useMemo(() => {
@@ -43,8 +47,9 @@ export function RoomProvider({
       send,
       bus,
       rename,
+      chat,
     };
-  }, [room, send, bus, rename]);
+  }, [room, send, bus, rename, chat]);
 
   return <RoomContext.Provider value={value}>{children}</RoomContext.Provider>;
 }

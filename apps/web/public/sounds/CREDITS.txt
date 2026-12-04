@@ -9,6 +9,7 @@ close.mp3          Kenney Interface Sounds (question_001)
 tick.mp3           Kenney Interface Sounds (tick_002)
 join.mp3           Kenney Interface Sounds (pluck_001)
 leave.mp3          Kenney Interface Sounds (back_002)
+chat.mp3           Kenney Interface Sounds (drop_002)
 
 Card sounds and the buzzer are synthesized in src/lib/sound.ts. The buzzer's "YUNOH!" shout uses the
 browser's speech synthesis; put a recording at yunoh.mp3 here to use it instead.

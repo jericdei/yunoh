@@ -104,7 +104,21 @@ export type GameEvent =
   | { kind: "timeout"; playerId: string }
   | { kind: "notice"; text: string; tone: Tone };
 
+export interface ChatMessage {
+  /** Increases by one per message in a room. */
+  id: number;
+  playerId: string;
+  /** Name and avatar as they were when sent, so messages from players who left still render. */
+  name: string;
+  avatar: Avatar;
+  text: string;
+  /** Epoch milliseconds. */
+  sentAt: number;
+}
+
 export type ServerMessage =
   | { type: "state"; state: RoomSnapshot }
   | { type: "event"; event: GameEvent }
+  /** `history` replaces what the client has (sent on join); otherwise the messages are new. */
+  | { type: "chat"; messages: ChatMessage[]; history?: boolean }
   | { type: "error"; message: string };

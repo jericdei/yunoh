@@ -1,5 +1,7 @@
 import {
   type Avatar,
+  CHAT,
+  type ChatMessage,
   CLOSE_CODE_KICKED,
   CLOSE_CODE_REPLACED,
   type ClientMessage,
@@ -79,6 +81,10 @@ export class Room {
   private deadline: { endsAt: number; totalMs: number } | null = null;
   /** The `turnSeq` the turn clock was started for. */
   private timedTurn = -1;
+  private readonly chatLog: ChatMessage[] = [];
+  private chatSeq = 0;
+  /** When each player's recent chat messages were sent, for rate limiting. */
+  private readonly chatTimes = new Map<string, number[]>();
 
   constructor(
     readonly code: string,
@@ -115,6 +121,7 @@ export class Room {
 
     const waiting = this.phase === "playing" ? " (dealt in next round)" : "";
     this.notice(returning ? `${player.name} is back!${waiting}` : `${player.name} joined${waiting}`, "info");
+    this.sendChatHistory(player);
     this.broadcastState();
     return { ok: true };
   }
@@ -125,6 +132,7 @@ export class Room {
     const wasAway = player.away;
     this.seat(connection, player.id, player.score);
     if (!wasAway) player.connection.close(CLOSE_CODE_REPLACED, TAKEOVER_REASON);
+    this.sendChatHistory(this.players.get(player.id)!);
     // Back in time for their own turn: give them the full clock instead of the short away one.
     if (wasAway && this.round?.current === player.id) {
       this.timedTurn = -1;
@@ -163,6 +171,7 @@ export class Room {
 
   private remove(player: Player, announcement: string): void {
     this.clearAwayTimer(player.id);
+    this.chatTimes.delete(player.id);
     this.players.delete(player.id);
     if (this.players.size === 0) {
       this.dispose();
@@ -217,6 +226,8 @@ export class Room {
         return this.kick(player, message.playerId);
       case "rename":
         return this.rename(player, message.name);
+      case "chat":
+        return this.chat(player, message.text);
       case "play":
         return this.act(player, (round) => round.play(player.id, message.cardIds, message.color));
       case "draw":
@@ -272,6 +283,34 @@ export class Room {
     player.name = name;
     this.notice(`${previous} is now ${name}`, "info");
     this.broadcastState();
+  }
+
+  private chat(player: Player, text: string): void {
+    const now = this.now();
+    const recent = (this.chatTimes.get(player.id) ?? []).filter((t) => now - t < CHAT.windowMs);
+    if (recent.length >= CHAT.burst) {
+      this.chatTimes.set(player.id, recent);
+      player.send({ type: "error", message: "Slow down! Wait a moment before chatting again." });
+      return;
+    }
+    recent.push(now);
+    this.chatTimes.set(player.id, recent);
+
+    const message: ChatMessage = {
+      id: ++this.chatSeq,
+      playerId: player.id,
+      name: player.name,
+      avatar: player.avatar,
+      text,
+      sentAt: now,
+    };
+    this.chatLog.push(message);
+    if (this.chatLog.length > CHAT.history) this.chatLog.splice(0, this.chatLog.length - CHAT.history);
+    this.broadcast({ type: "chat", messages: [message] });
+  }
+
+  private sendChatHistory(player: Player): void {
+    player.send({ type: "chat", messages: [...this.chatLog], history: true });
   }
 
   // ── Phases ──────────────────────────────────────────────────────────────

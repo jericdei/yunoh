@@ -35,6 +35,16 @@ export const LIMITS = {
   turnTime: { min: 10, max: 60 },
   /** 108 cards, 7 each: 10 players still leaves a draw pile. */
   maxPlayers: { min: 2, max: 10 },
+  /** Characters in one chat message. */
+  chatLength: 200,
+} as const;
+
+export const CHAT = {
+  /** Messages a room remembers, so people who join or reconnect can catch up. */
+  history: 50,
+  /** At most `burst` messages per `windowMs` from one player. */
+  burst: 5,
+  windowMs: 5_000,
 } as const;
 
 export const MIN_PLAYERS_TO_START = 2;
