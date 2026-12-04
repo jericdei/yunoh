@@ -1,0 +1,174 @@
+"use client";
+
+import type { PlayerInfo } from "@yunoh/shared";
+import { AnimatePresence, motion } from "motion/react";
+import { useState } from "react";
+import { CardBack } from "@/components/cards/PlayingCard";
+import { AvatarBadge } from "@/components/ui/AvatarBadge";
+import { useCountdown } from "@/hooks/useCountdown";
+import { cn } from "@/lib/cn";
+import { anchorRef } from "./anchors";
+import { useGameEvent, useRoom } from "./RoomContext";
+
+export const MEDALS = ["🥇", "🥈", "🥉"];
+
+export function placeLabel(place: number): string {
+  const suffix =
+    place % 10 === 1 && place !== 11
+      ? "st"
+      : place % 10 === 2 && place !== 12
+        ? "nd"
+        : place % 10 === 3 && place !== 13
+          ? "rd"
+          : "th";
+  return `${place}${suffix}`;
+}
+
+/** Everyone else at the table, in turn order starting after you. Scrolls sideways when crowded. */
+export function Seats() {
+  const { room } = useRoom();
+  const selfIndex = room.players.findIndex((p) => p.id === room.selfId);
+  const others = [...room.players.slice(selfIndex + 1), ...room.players.slice(0, selfIndex)];
+
+  return (
+    <div className="no-scrollbar flex justify-center-safe gap-1.5 overflow-x-auto px-2 pt-2 pb-1 sm:gap-3">
+      {others.map((player) => (
+        <Seat key={player.id} player={player} />
+      ))}
+    </div>
+  );
+}
+
+function Seat({ player }: { player: PlayerInfo }) {
+  const { room, send, isActive } = useRoom();
+  const table = room.table;
+  const isTurn = table?.turnId === player.id;
+  const canCatch = player.isCatchable && isActive;
+  const [flash, setFlash] = useState<string | null>(null);
+
+  useGameEvent((event) => {
+    if (event.kind === "skip" && event.playerId === player.id) setFlash("🚫");
+    else if (event.kind === "draw" && event.playerId === player.id && event.penalty) setFlash(`+${event.count}`);
+    else return;
+    setTimeout(() => setFlash(null), 1100);
+  });
+
+  return (
+    <div className="relative flex w-[4.6rem] shrink-0 flex-col items-center gap-1 sm:w-24">
+      <button
+        type="button"
+        ref={anchorRef(`seat:${player.id}`)}
+        disabled={!canCatch}
+        onClick={() => send({ type: "catch", playerId: player.id })}
+        aria-label={canCatch ? `Catch ${player.name}` : player.name}
+        className={cn(
+          "relative rounded-2xl transition",
+          canCatch && "animate-shake cursor-pointer",
+          (player.isAway || player.place !== null || !player.inRound) && "opacity-45",
+        )}
+      >
+        {isTurn && <TurnRing />}
+        <AvatarBadge avatar={player.avatar} size="md" className={cn(isTurn && "ring-4 ring-sun")} />
+        {table?.dealerId === player.id && (
+          <span className="absolute -top-1.5 -left-1.5 grid size-5 place-items-center rounded-full bg-white text-[10px] font-extrabold text-felt-950 shadow">
+            D
+          </span>
+        )}
+        {player.place !== null && (
+          <span className="absolute -right-2 -bottom-1 text-xl drop-shadow">{MEDALS[player.place - 1] ?? "🏁"}</span>
+        )}
+        <AnimatePresence>
+          {canCatch && (
+            <motion.span
+              initial={{ scale: 0, y: 6 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0 }}
+              className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-coral px-2 py-0.5 font-display text-[11px] font-extrabold whitespace-nowrap text-white shadow-lg ring-2 ring-felt-950"
+            >
+              CATCH!
+            </motion.span>
+          )}
+          {flash && (
+            <motion.span
+              key={flash}
+              initial={{ scale: 0.4, opacity: 0, y: 0 }}
+              animate={{ scale: 1.2, opacity: 1, y: -6 }}
+              exit={{ opacity: 0, y: -24 }}
+              className="pointer-events-none absolute inset-0 grid place-items-center font-display text-2xl font-extrabold text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)]"
+            >
+              {flash}
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </button>
+      <span className={cn("max-w-full truncate text-xs font-semibold", isTurn ? "text-sun" : "text-white/80")}>
+        {player.name}
+      </span>
+      {player.inRound && player.place === null ? (
+        <MiniHand count={player.cardCount} called={player.hasCalled} />
+      ) : (
+        <span className="h-6 text-[11px] text-white/45">
+          {player.place !== null ? `${placeLabel(player.place)} place` : "next round"}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** A tiny fan of card backs with the count on top. */
+function MiniHand({ count, called }: { count: number; called: boolean }) {
+  const shown = Math.min(count, 5);
+  return (
+    <div className="relative flex h-6 items-center justify-center [--card-w:14px]">
+      {Array.from({ length: shown }, (_, i) => (
+        <motion.div
+          // biome-ignore lint/suspicious/noArrayIndexKey: identical backs
+          key={i}
+          initial={{ scale: 0 }}
+          animate={{ scale: 1, rotate: (i - (shown - 1) / 2) * 10 }}
+          className="-ml-1.5 first:ml-0"
+        >
+          <CardBack className="shadow-none!" />
+        </motion.div>
+      ))}
+      <span
+        className={cn(
+          "absolute -right-5 rounded-full px-1.5 text-[11px] font-extrabold",
+          count === 1 ? "bg-coral text-white" : "bg-felt-800 text-white/80",
+        )}
+      >
+        {count}
+      </span>
+      {called && count === 1 && (
+        <span className="absolute -bottom-3.5 rounded bg-[#e5322c] px-1 font-display text-[9px] font-extrabold tracking-wide text-white">
+          YUNOH!
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Countdown ring around the avatar of whoever's turn it is. */
+function TurnRing() {
+  const { room } = useRoom();
+  const { progress } = useCountdown(room.timer);
+  if (!room.timer) return null;
+  const circumference = 2 * Math.PI * 30;
+  return (
+    <svg aria-hidden viewBox="0 0 64 64" className="absolute -inset-1.5 size-[calc(100%+0.75rem)] -rotate-90">
+      <circle cx="32" cy="32" r="30" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="3" />
+      <circle
+        cx="32"
+        cy="32"
+        r="30"
+        fill="none"
+        stroke={progress < 0.25 ? "var(--color-coral)" : "var(--color-sun)"}
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - progress)}
+        className="transition-[stroke-dashoffset] duration-1000 ease-linear"
+      />
+    </svg>
+  );
+}

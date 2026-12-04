@@ -1,0 +1,110 @@
+import type { z } from "zod";
+import type { Card, CardColor } from "./cards";
+import type { avatarSchema, roomSettingsSchema } from "./protocol";
+
+export type Avatar = z.infer<typeof avatarSchema>;
+export type RoomSettings = z.infer<typeof roomSettingsSchema>;
+
+export type Phase = "lobby" | "playing" | "roundEnd" | "gameEnd";
+
+export interface PlayerInfo {
+  id: string;
+  name: string;
+  avatar: Avatar;
+  /** Total score over the rounds of this game. */
+  score: number;
+  isHost: boolean;
+  /** Disconnected (e.g. switched apps) but still holding their seat. */
+  isAway: boolean;
+  /** Dealt into the current round. Players who join mid-round wait for the next one. */
+  inRound: boolean;
+  cardCount: number;
+  /** 1 for the first to empty their hand, and so on. `null` while still playing. */
+  place: number | null;
+  /** Pressed the buzzer and is safe with one card. */
+  hasCalled: boolean;
+  /** Down to one card without pressing the buzzer: anyone can catch them. */
+  isCatchable: boolean;
+}
+
+export interface PhaseTimer {
+  /** Milliseconds remaining when the snapshot was sent. */
+  remainingMs: number;
+  totalMs: number;
+}
+
+/** The table as one player sees it (other hands are only counts). */
+export interface TableView {
+  hand: Card[];
+  /** The top few cards of the discard pile, top card last. */
+  discard: Card[];
+  /** The active color; `null` only while the first player picks a color for a starting Wild. */
+  color: CardColor | null;
+  direction: 1 | -1;
+  turnId: string | null;
+  dealerId: string;
+  /** Cards the current player has to draw unless they stack. */
+  pendingDraw: number;
+  drawPile: number;
+  /** The card you just drew and may still play (only for you, on your turn). */
+  drawnCardId: string | null;
+  /** The round started on a Wild and the first player has to pick its color. */
+  awaitingColor: boolean;
+  /** You face a single Wild +4 and may challenge it. */
+  canChallenge: boolean;
+}
+
+export interface Placement {
+  playerId: string;
+  name: string;
+  place: number;
+  /** Points scored this round. */
+  points: number;
+  /** Cards still in hand when the round ended (only the last player has any). */
+  cardsLeft: number;
+}
+
+export interface RoundResult {
+  round: number;
+  placements: Placement[];
+}
+
+/** A view of the room tailored to one player (other hands are hidden). */
+export interface RoomSnapshot {
+  code: string;
+  isPrivate: boolean;
+  selfId: string;
+  phase: Phase;
+  round: number;
+  settings: RoomSettings;
+  /** In seat order. */
+  players: PlayerInfo[];
+  table: TableView | null;
+  timer: PhaseTimer | null;
+  lastRound: RoundResult | null;
+}
+
+export type Tone = "info" | "success" | "warning" | "danger";
+
+/**
+ * Something that just happened, sent alongside the new state so clients can animate it and play
+ * a sound. The state alone is always enough to render the game.
+ */
+export type GameEvent =
+  | { kind: "deal"; round: number }
+  | { kind: "play"; playerId: string; cards: Card[]; color: CardColor | null }
+  | { kind: "draw"; playerId: string; count: number; penalty: boolean }
+  | { kind: "skip"; playerId: string }
+  | { kind: "call"; playerId: string }
+  | { kind: "caught"; playerId: string; byId: string }
+  | { kind: "challenge"; challengerId: string; targetId: string; success: boolean }
+  | { kind: "finish"; playerId: string; place: number }
+  | { kind: "color"; playerId: string; color: CardColor }
+  | { kind: "shuffle" }
+  | { kind: "timeout"; playerId: string }
+  | { kind: "notice"; text: string; tone: Tone };
+
+export type ServerMessage =
+  | { type: "state"; state: RoomSnapshot }
+  | { type: "event"; event: GameEvent }
+  | { type: "error"; message: string };

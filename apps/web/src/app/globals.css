@@ -1,0 +1,138 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+
+  /* A card table at game night: dark felt, a gold primary, coral and ocean accents. */
+  --color-felt-950: #05130f;
+  --color-felt-900: #0a211b;
+  --color-felt-800: #123128;
+  --color-sun: #ffc93c;
+  --color-sun-deep: #c08a00;
+  --color-coral: #ff5d5d;
+  --color-ocean: #2f80ed;
+  --color-mint: #3ee0b0;
+
+  --animate-pop-in: pop-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-slide-up: slide-up 0.3s ease-out both;
+  --animate-wiggle: wiggle 2.4s ease-in-out infinite;
+  --animate-confetti: confetti 3.2s linear infinite;
+  --animate-buzz: buzz 1.1s ease-in-out infinite;
+  --animate-shake: shake 0.5s ease-in-out infinite;
+  --animate-spin-slow: spin 14s linear infinite;
+  --animate-spin-slow-reverse: spin-reverse 14s linear infinite;
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.85) translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes slide-up {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes wiggle {
+    0%,
+    100% {
+      transform: rotate(-3deg);
+    }
+    50% {
+      transform: rotate(3deg);
+    }
+  }
+  @keyframes confetti {
+    from {
+      transform: translateY(-10vh) rotate(0deg);
+      opacity: 1;
+    }
+    to {
+      transform: translateY(110vh) rotate(720deg);
+      opacity: 0.6;
+    }
+  }
+  @keyframes buzz {
+    0%,
+    100% {
+      transform: scale(1);
+      box-shadow:
+        0 6px 0 0 #7f1010,
+        0 0 0 0 rgba(255, 70, 70, 0.6);
+    }
+    50% {
+      transform: scale(1.06);
+      box-shadow:
+        0 6px 0 0 #7f1010,
+        0 0 0 14px rgba(255, 70, 70, 0);
+    }
+  }
+  @keyframes shake {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    25% {
+      transform: rotate(-8deg) scale(1.05);
+    }
+    75% {
+      transform: rotate(8deg) scale(1.05);
+    }
+  }
+  @keyframes spin-reverse {
+    to {
+      transform: rotate(-360deg);
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply min-h-dvh bg-felt-950 font-sans text-white antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Game screen on phones: nothing scrolls, so iOS has no page to drag around. */
+  html.app-locked,
+  html.app-locked body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  ::selection {
+    @apply bg-sun text-felt-950;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-sun;
+  }
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion must beat utility classes */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion must beat utility classes */
+    animation-iteration-count: 1 !important;
+  }
+}

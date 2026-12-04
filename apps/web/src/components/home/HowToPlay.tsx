@@ -1,0 +1,46 @@
+import { Panel, PanelTitle } from "@/components/ui/Panel";
+
+const STEPS = [
+  {
+    emoji: "🎨",
+    title: "Match the pile",
+    text: "Play a card with the same color, number or symbol. Wilds go on anything.",
+  },
+  {
+    emoji: "➕",
+    title: "Make them draw",
+    text: "+2 and +4 cards hit the next player. With stacking on, they can pass it along.",
+  },
+  {
+    emoji: "🔔",
+    title: "Hit the buzzer",
+    text: "About to go down to one card? Press YUNOH! first. Forget, and anyone can tap you for +2.",
+  },
+  {
+    emoji: "🏆",
+    title: "Get out first",
+    text: "Empty your hand to score the cards everyone else is still holding. Most points after the last round wins.",
+  },
+];
+
+export function HowToPlay() {
+  return (
+    <Panel className="space-y-4 p-5 sm:p-6">
+      <PanelTitle>How to play</PanelTitle>
+      <ol className="grid gap-4 sm:grid-cols-2">
+        {STEPS.map((step) => (
+          <li key={step.title} className="flex gap-3">
+            <span className="text-2xl">{step.emoji}</span>
+            <div>
+              <p className="font-display font-bold">{step.title}</p>
+              <p className="text-sm text-white/60">{step.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-white/40">
+        Scoring: numbers count their face value, Skip/Reverse/+2 count 20, wilds count 50.
+      </p>
+    </Panel>
+  );
+}

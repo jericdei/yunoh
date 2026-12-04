@@ -1,0 +1,422 @@
+import {
+  CARD_COLORS,
+  type Card,
+  type CardColor,
+  canCallAt,
+  canPlay,
+  canPlayGroup,
+  createDeck,
+  drawPenalty,
+  type GameEvent,
+  HAND_SIZE,
+  type HouseRules,
+  handPoints,
+  hasColor,
+  isWild,
+  type PlayContext,
+} from "@yunoh/shared";
+import { pickOne, shuffle } from "./random";
+
+export type ActionResult = { ok: true } | { ok: false; error: string };
+
+const ok: ActionResult = { ok: true };
+const fail = (error: string): ActionResult => ({ ok: false, error });
+
+/** Discard cards visible to clients (the rest of the pile is just a count). */
+const VISIBLE_DISCARD = 6;
+
+export interface RoundOptions {
+  /** Player ids in seat order (clockwise). */
+  seats: string[];
+  dealerId: string;
+  rules: HouseRules;
+  onEvent?: (event: GameEvent) => void;
+  random?: () => number;
+  /** Tests can stack the deck. Top of the draw pile is the end of the array. */
+  deck?: Card[];
+}
+
+/**
+ * One round of the game: deal, take turns until a single player still holds cards.
+ * Pure game rules: no timers and no sockets, so every rule is unit-testable.
+ */
+export class Round {
+  readonly seats: string[];
+  readonly dealerId: string;
+  readonly rules: HouseRules;
+  readonly hands = new Map<string, Card[]>();
+  private drawPile: Card[];
+  private readonly discard: Card[] = [];
+  color: CardColor | null = null;
+  direction: 1 | -1 = 1;
+  current: string | null = null;
+  pendingDraw = 0;
+  /** The card the current player just drew and may still play. */
+  drawnCardId: string | null = null;
+  awaitingColor = false;
+  /** Increments whenever a new turn begins (even when the same player goes again). */
+  turnSeq = 0;
+  /** Player ids in the order they emptied their hands. */
+  readonly finished: string[] = [];
+  /** Points each finished player scored: the cards still held by everyone else at that moment. */
+  readonly points = new Map<string, number>();
+  /** Players who left the room mid-round. They take no further part. */
+  private readonly removed = new Set<string>();
+  /** Pressed the buzzer and are safe. */
+  readonly called = new Set<string>();
+  /** Down to one card without calling: anyone can catch them until their next turn. */
+  readonly catchable = new Set<string>();
+  /** The last Wild +4 played, so it can be challenged. */
+  private lastWild4: { by: string; legal: boolean } | null = null;
+  private readonly emit: (event: GameEvent) => void;
+  private readonly random: () => number;
+
+  constructor(options: RoundOptions) {
+    this.seats = [...options.seats];
+    this.dealerId = options.dealerId;
+    this.rules = options.rules;
+    this.emit = options.onEvent ?? (() => {});
+    this.random = options.random ?? Math.random;
+    this.drawPile = options.deck ? [...options.deck] : shuffle(createDeck(), this.random);
+    this.deal();
+  }
+
+  // ── Setup ───────────────────────────────────────────────────────────────
+
+  private deal(): ActionResult {
+    for (const id of this.seats) this.hands.set(id, []);
+    for (let i = 0; i < HAND_SIZE; i++) {
+      for (const id of this.seats) this.hands.get(id)!.push(this.drawPile.pop()!);
+    }
+
+    // A Wild +4 can't start the round: it goes back into the deck and another card is turned.
+    let first = this.drawPile.pop()!;
+    while (first.kind === "wild4") {
+      const at = Math.floor(this.random() * this.drawPile.length);
+      this.drawPile.splice(at, 0, first);
+      first = this.drawPile.pop()!;
+    }
+    this.discard.push(first);
+    this.color = first.color;
+
+    // The player left of the dealer starts, and the first card acts on them.
+    const leftOfDealer = this.nextFrom(this.dealerId, 1);
+    switch (first.kind) {
+      case "skip":
+        this.emit({ kind: "skip", playerId: leftOfDealer });
+        return this.beginTurn(this.nextFrom(leftOfDealer, 1));
+      case "reverse":
+        this.direction = -1;
+        // The dealer goes first, to the right. With two players that's the same as a skip.
+        return this.beginTurn(this.seats.length === 2 ? this.dealerId : this.nextFrom(this.dealerId, 1));
+      case "draw2":
+        this.giveCards(leftOfDealer, 2, true);
+        return this.beginTurn(this.nextFrom(leftOfDealer, 1));
+      case "wild":
+        this.awaitingColor = true;
+        return this.beginTurn(leftOfDealer);
+      default:
+        return this.beginTurn(leftOfDealer);
+    }
+  }
+
+  // ── Queries ─────────────────────────────────────────────────────────────
+
+  get top(): Card {
+    return this.discard.at(-1)!;
+  }
+
+  get visibleDiscard(): Card[] {
+    return this.discard.slice(-VISIBLE_DISCARD);
+  }
+
+  get drawPileCount(): number {
+    return this.drawPile.length;
+  }
+
+  /** Still holding cards and still in the room. */
+  isActive(id: string): boolean {
+    return this.hands.has(id) && !this.removed.has(id) && !this.finished.includes(id);
+  }
+
+  get activeIds(): string[] {
+    return this.seats.filter((id) => this.isActive(id));
+  }
+
+  get isOver(): boolean {
+    return this.activeIds.length <= 1;
+  }
+
+  handOf(id: string): Card[] {
+    return this.hands.get(id) ?? [];
+  }
+
+  /** You face a lone Wild +4 (not a stack) whose player is still in, so it can be challenged. */
+  canChallenge(id: string): boolean {
+    const target = this.lastWild4?.by;
+    return (
+      this.current === id &&
+      this.top.kind === "wild4" &&
+      this.pendingDraw === 4 &&
+      target !== undefined &&
+      this.isActive(target)
+    );
+  }
+
+  private context(): PlayContext {
+    return { top: this.top, color: this.color, pendingDraw: this.pendingDraw, rules: this.rules };
+  }
+
+  /** The next active player `steps` turns away from `from` (which may itself be out already). */
+  private nextFrom(from: string, steps: number): string {
+    let index = this.seats.indexOf(from);
+    let id = from;
+    for (let step = 0; step < steps; step++) {
+      for (let tries = 0; tries < this.seats.length; tries++) {
+        index = (index + this.direction + this.seats.length) % this.seats.length;
+        id = this.seats[index]!;
+        if (this.isActive(id)) break;
+      }
+    }
+    return id;
+  }
+
+  // ── Actions ─────────────────────────────────────────────────────────────
+
+  play(id: string, cardIds: string[], chosen?: CardColor): ActionResult {
+    if (this.current !== id) return fail("It's not your turn.");
+    if (this.awaitingColor) return fail("Pick a color first.");
+    if (new Set(cardIds).size !== cardIds.length) return fail("Invalid cards.");
+    const hand = this.handOf(id);
+    const cards = cardIds.map((cardId) => hand.find((card) => card.id === cardId));
+    if (cards.some((card) => !card)) return fail("You don't have that card.");
+    const played = cards as Card[];
+
+    if (this.drawnCardId && (played.length !== 1 || played[0]!.id !== this.drawnCardId)) {
+      return fail("You can only play the card you just drew.");
+    }
+    if (!canPlayGroup(played, this.context())) return fail("That card can't be played now.");
+    const last = played.at(-1)!;
+    if (isWild(last) && !chosen) return fail("Pick a color for your wild card.");
+
+    const legalWild4 = !hasColor(hand, this.color);
+    const playedIds = new Set(cardIds);
+    this.hands.set(
+      id,
+      hand.filter((card) => !playedIds.has(card.id)),
+    );
+    this.discard.push(...played);
+    this.color = isWild(last) ? chosen! : last.color;
+    this.drawnCardId = null;
+    this.emit({ kind: "play", playerId: id, cards: played, color: this.color });
+
+    this.afterHandShrinks(id);
+    if (this.isOver) return this.endIfOver();
+
+    switch (last.kind) {
+      case "skip": {
+        const skipped = this.nextFrom(id, 1);
+        this.emit({ kind: "skip", playerId: skipped });
+        return this.beginTurn(this.nextFrom(id, 2));
+      }
+      case "reverse":
+        this.direction = this.direction === 1 ? -1 : 1;
+        // Two players left: reversing hands the turn straight back, like a skip.
+        if (this.isActive(id) && this.activeIds.length === 2) {
+          this.emit({ kind: "skip", playerId: this.nextFrom(id, 1) });
+          return this.beginTurn(id);
+        }
+        return this.beginTurn(this.nextFrom(id, 1));
+      case "draw2":
+      case "wild4":
+        this.pendingDraw += drawPenalty(last);
+        this.lastWild4 = last.kind === "wild4" ? { by: id, legal: legalWild4 } : null;
+        return this.beginTurn(this.nextFrom(id, 1));
+      default:
+        return this.beginTurn(this.nextFrom(id, 1));
+    }
+  }
+
+  /** Draw a card, or take the pending penalty (and lose the turn). */
+  draw(id: string): ActionResult {
+    if (this.current !== id) return fail("It's not your turn.");
+    if (this.awaitingColor) return fail("Pick a color first.");
+    if (this.drawnCardId) return fail("You already drew a card.");
+
+    if (this.pendingDraw > 0) {
+      this.giveCards(id, this.pendingDraw, true);
+      this.pendingDraw = 0;
+      this.lastWild4 = null;
+      return this.beginTurn(this.nextFrom(id, 1));
+    }
+
+    const [card] = this.giveCards(id, 1, false);
+    if (card && canPlay(card, this.context())) {
+      this.drawnCardId = card.id;
+      return ok;
+    }
+    // Nothing to play (or nothing left to draw): the turn passes.
+    return this.beginTurn(this.nextFrom(id, 1));
+  }
+
+  /** Keep the card just drawn. */
+  pass(id: string): ActionResult {
+    if (this.current !== id) return fail("It's not your turn.");
+    if (!this.drawnCardId) return fail("Draw a card first.");
+    this.drawnCardId = null;
+    return this.beginTurn(this.nextFrom(id, 1));
+  }
+
+  /** The round started on a Wild: the first player names its color, then plays as normal. */
+  chooseColor(id: string, color: CardColor): ActionResult {
+    if (this.current !== id || !this.awaitingColor) return fail("There's no color to pick.");
+    this.awaitingColor = false;
+    this.color = color;
+    this.emit({ kind: "color", playerId: id, color });
+    return ok;
+  }
+
+  /** The buzzer: when about to go down to one card, or (late) while still catchable. */
+  call(id: string): ActionResult {
+    if (!this.isActive(id) || this.called.has(id)) return fail("You can't call now.");
+    const size = this.handOf(id).length;
+    if (!this.catchable.has(id) && !canCallAt(size, this.rules))
+      return fail("You can only call with your next-to-last card.");
+    this.catchable.delete(id);
+    this.called.add(id);
+    this.emit({ kind: "call", playerId: id });
+    return ok;
+  }
+
+  /** Catch someone who's on one card without having called: they draw two. */
+  catch(byId: string, targetId: string): ActionResult {
+    if (byId === targetId || !this.isActive(byId)) return fail("You can't catch anyone right now.");
+    if (!this.catchable.has(targetId) || !this.isActive(targetId)) return fail("Too late, they're safe!");
+    this.catchable.delete(targetId);
+    this.emit({ kind: "caught", playerId: targetId, byId });
+    this.giveCards(targetId, 2, true);
+    return ok;
+  }
+
+  /**
+   * Challenge a Wild +4. If its player still had a card of the active color, they draw the 4
+   * instead and the challenger plays on. Otherwise the challenger draws 6 and loses the turn.
+   */
+  challenge(id: string): ActionResult {
+    if (!this.canChallenge(id) || !this.lastWild4) return fail("There's nothing to challenge.");
+    const { by, legal } = this.lastWild4;
+    this.lastWild4 = null;
+    this.pendingDraw = 0;
+    this.emit({ kind: "challenge", challengerId: id, targetId: by, success: !legal });
+    if (!legal) {
+      this.giveCards(by, 4, true);
+      return this.beginTurn(id);
+    }
+    this.giveCards(id, 6, true);
+    return this.beginTurn(this.nextFrom(id, 1));
+  }
+
+  /** The turn clock ran out (or the player is away): make the simplest legal move for them. */
+  autoMove(id: string): void {
+    if (this.current !== id) return;
+    this.emit({ kind: "timeout", playerId: id });
+    if (this.awaitingColor) this.chooseColor(id, pickOne(CARD_COLORS, this.random));
+    if (this.drawnCardId) {
+      this.pass(id);
+      return;
+    }
+    this.draw(id);
+    if (this.current === id && this.drawnCardId) this.pass(id);
+  }
+
+  /** The player left the room: their cards go under the draw pile and play continues without them. */
+  remove(id: string): void {
+    if (!this.hands.has(id) || this.removed.has(id)) return;
+    const wasCurrent = this.current === id;
+    const isOut = this.finished.includes(id);
+    this.removed.add(id);
+    this.called.delete(id);
+    this.catchable.delete(id);
+    this.drawPile.unshift(...this.handOf(id));
+    this.hands.set(id, []);
+    if (isOut) return;
+    if (this.isOver) {
+      this.endIfOver();
+      return;
+    }
+    if (wasCurrent) {
+      this.drawnCardId = null;
+      this.awaitingColor = false;
+      this.color ??= pickOne(CARD_COLORS, this.random);
+      this.beginTurn(this.nextFrom(id, 1));
+    }
+  }
+
+  // ── Internals ───────────────────────────────────────────────────────────
+
+  private beginTurn(id: string): ActionResult {
+    this.current = id;
+    this.drawnCardId = null;
+    this.turnSeq++;
+    // Whoever forgot to call is safe once their own turn comes around again.
+    this.catchable.delete(id);
+    return ok;
+  }
+
+  /** After a play: buzzer bookkeeping, and finishing when the hand is empty. */
+  private afterHandShrinks(id: string): void {
+    const size = this.handOf(id).length;
+    if (size === 0) {
+      this.called.delete(id);
+      this.catchable.delete(id);
+      const others = this.activeIds.filter((other) => other !== id);
+      this.points.set(
+        id,
+        others.reduce((sum, other) => sum + handPoints(this.handOf(other)), 0),
+      );
+      this.finished.push(id);
+      this.emit({ kind: "finish", playerId: id, place: this.finished.length });
+    } else if (size === 1) {
+      if (!this.called.has(id)) this.catchable.add(id);
+    } else {
+      this.called.delete(id);
+    }
+  }
+
+  private endIfOver(): ActionResult {
+    this.current = null;
+    this.drawnCardId = null;
+    this.pendingDraw = 0;
+    return ok;
+  }
+
+  /** Deals `count` cards from the draw pile, reshuffling the discards when it runs out. */
+  private giveCards(id: string, count: number, penalty: boolean): Card[] {
+    const hand = this.hands.get(id);
+    if (!hand) return [];
+    const given: Card[] = [];
+    for (let i = 0; i < count; i++) {
+      if (this.drawPile.length === 0) this.reshuffle();
+      const card = this.drawPile.pop();
+      if (!card) break;
+      hand.push(card);
+      given.push(card);
+    }
+    if (given.length > 0) {
+      this.emit({ kind: "draw", playerId: id, count: given.length, penalty });
+      if (hand.length > 1) {
+        this.called.delete(id);
+        this.catchable.delete(id);
+      }
+    }
+    return given;
+  }
+
+  private reshuffle(): void {
+    if (this.discard.length <= 1) return;
+    const top = this.discard.pop()!;
+    this.drawPile = shuffle(this.discard.splice(0), this.random);
+    this.discard.push(top);
+    this.emit({ kind: "shuffle" });
+  }
+}

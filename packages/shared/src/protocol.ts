@@ -1,0 +1,78 @@
+import { z } from "zod";
+import { CARD_COLORS } from "./cards";
+import { AVATAR_COLORS, LIMITS } from "./constants";
+import { isSingleEmoji } from "./emoji";
+
+const intInRange = ({ min, max }: { min: number; max: number }) => z.number().int().min(min).max(max);
+
+export const avatarSchema = z.object({
+  /** Any single emoji; `AVATAR_EMOJIS` are just the suggestions shown in the picker. */
+  emoji: z.string().max(32).refine(isSingleEmoji, "Pick a single emoji"),
+  color: z.enum(AVATAR_COLORS),
+});
+
+export const playerNameSchema = z.string().trim().min(1).max(LIMITS.nameLength);
+
+export const cardColorSchema = z.enum(CARD_COLORS);
+
+export const roomSettingsSchema = z.object({
+  rounds: intInRange(LIMITS.rounds),
+  turnTime: intInRange(LIMITS.turnTime),
+  maxPlayers: intInRange(LIMITS.maxPlayers),
+  stackDrawTwo: z.boolean(),
+  stackDrawFour: z.boolean(),
+  multiDrop: z.boolean(),
+});
+
+export const DEFAULT_SETTINGS: z.infer<typeof roomSettingsSchema> = {
+  rounds: 3,
+  turnTime: 30,
+  maxPlayers: 8,
+  stackDrawTwo: true,
+  stackDrawFour: true,
+  multiDrop: false,
+};
+
+const id = z.string().min(1).max(64);
+
+export const clientMessageSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("join"),
+    code: z.string().min(1).max(12),
+    /** Secret per-browser token; rejoining with it restores your seat, hand and score. */
+    token: z.string().min(16).max(64),
+    name: playerNameSchema,
+    avatar: avatarSchema,
+  }),
+  /** Explicitly leave the room. A dropped connection only marks the player as away. */
+  z.object({ type: z.literal("leave") }),
+  z.object({ type: z.literal("settings"), settings: roomSettingsSchema.partial() }),
+  z.object({ type: z.literal("start") }),
+  /** Host only: skip the wait between rounds. */
+  z.object({ type: z.literal("nextRound") }),
+  /** Host only: from the final results back to the lobby. */
+  z.object({ type: z.literal("lobby") }),
+  z.object({ type: z.literal("kick"), playerId: id }),
+  z.object({ type: z.literal("rename"), name: playerNameSchema }),
+  /** Play one card, or several identical ones (house rule). Wilds need a color. */
+  z.object({
+    type: z.literal("play"),
+    cardIds: z.array(id).min(1).max(4),
+    color: cardColorSchema.optional(),
+  }),
+  /** Draw a card, or take the pending +2/+4 penalty. */
+  z.object({ type: z.literal("draw") }),
+  /** Keep the card you just drew and end your turn. */
+  z.object({ type: z.literal("pass") }),
+  /** Pick the color when the round starts on a Wild. */
+  z.object({ type: z.literal("chooseColor"), color: cardColorSchema }),
+  /** Press the buzzer: you're down to your last card. */
+  z.object({ type: z.literal("call") }),
+  /** Catch a player who got down to one card without pressing the buzzer. */
+  z.object({ type: z.literal("catch"), playerId: id }),
+  /** Challenge the Wild +4 you're facing: was it played while holding the active color? */
+  z.object({ type: z.literal("challenge") }),
+]);
+
+export type ClientMessage = z.infer<typeof clientMessageSchema>;
+export type ClientMessageOf<T extends ClientMessage["type"]> = Extract<ClientMessage, { type: T }>;

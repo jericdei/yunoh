@@ -1,0 +1,257 @@
+"use client";
+
+import {
+  type Card,
+  type CardColor,
+  canCallAt,
+  canPlay,
+  isSameNumberCard,
+  isWild,
+  type PlayContext,
+} from "@yunoh/shared";
+import { AnimatePresence, motion } from "motion/react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { useCountdown } from "@/hooks/useCountdown";
+import { sound } from "@/lib/sound";
+import { Buzzer } from "./Buzzer";
+import { ColorPicker } from "./ColorPicker";
+import { Hand } from "./Hand";
+import { Piles } from "./Piles";
+import { playerName, useRoom } from "./RoomContext";
+import { placeLabel, Seats } from "./Seats";
+
+const EMPTY = new Set<string>();
+
+/** The game in progress: other players on top, the piles in the middle, your hand at the bottom. */
+export function Table() {
+  const { room, self, send, isActive, isMyTurn } = useRoom();
+  const table = room.table!;
+  const rules = room.settings;
+  const hand = table.hand;
+  const [selected, setSelected] = useState<Set<string>>(EMPTY);
+  /** Cards waiting for a color before they're played. */
+  const [wildFor, setWildFor] = useState<string[] | null>(null);
+
+  // A new turn, a new hand or a drawn card: start over.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these are the triggers
+  useEffect(() => {
+    setSelected(EMPTY);
+    setWildFor(null);
+  }, [table.turnId, hand.length, table.drawnCardId, table.pendingDraw]);
+
+  const top = table.discard.at(-1)!;
+  const playable = useMemo(() => {
+    if (!isMyTurn || table.awaitingColor) return EMPTY;
+    const context: PlayContext = { top, color: table.color, pendingDraw: table.pendingDraw, rules };
+    const candidates = table.drawnCardId ? hand.filter((c) => c.id === table.drawnCardId) : hand;
+    return new Set(candidates.filter((card) => canPlay(card, context)).map((card) => card.id));
+  }, [isMyTurn, table, hand, top, rules]);
+
+  const play = (cardIds: string[], color?: CardColor) => {
+    send({ type: "play", cardIds, color });
+    setSelected(EMPTY);
+    setWildFor(null);
+  };
+
+  const onTap = (card: Card) => {
+    if (selected.size > 0) {
+      const first = hand.find((c) => selected.has(c.id));
+      if (selected.has(card.id) || (first && isSameNumberCard(first, card))) {
+        const next = new Set(selected);
+        if (next.has(card.id)) next.delete(card.id);
+        else next.add(card.id);
+        sound.play("select");
+        return setSelected(next);
+      }
+      setSelected(EMPTY); // Another card: start over with it.
+    }
+    if (!playable.has(card.id)) {
+      sound.play("error");
+      return;
+    }
+    const hasTwin = hand.some((other) => other.id !== card.id && isSameNumberCard(card, other));
+    if (rules.multiDrop && hasTwin && !table.drawnCardId) {
+      sound.play("select");
+      return setSelected(new Set([card.id]));
+    }
+    if (isWild(card)) return setWildFor([card.id]);
+    play([card.id]);
+  };
+
+  const canDraw = isMyTurn && !table.awaitingColor && !table.drawnCardId;
+  const draw = () => {
+    if (canDraw) send({ type: "draw" });
+  };
+
+  const canCall = isActive && !self.hasCalled && (canCallAt(hand.length, rules) || self.isCatchable);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Seats />
+      <div className="grid min-h-0 flex-1 place-items-center">
+        <Piles canDraw={canDraw} onDraw={draw} />
+      </div>
+
+      <div className="relative z-10 space-y-1 pb-[max(env(safe-area-inset-bottom),0.25rem)]">
+        <AnimatePresence>
+          {self.isCatchable && (
+            <motion.p
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="mx-3 rounded-xl bg-coral/20 px-3 py-1.5 text-center text-sm font-bold text-coral ring-1 ring-coral/40"
+            >
+              You forgot the buzzer! Hit it before someone catches you!
+            </motion.p>
+          )}
+        </AnimatePresence>
+        <div className="flex items-center gap-2 px-3">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Status
+              selectedCount={selected.size}
+              onPlaySelected={() => {
+                const ids = hand.filter((c) => selected.has(c.id)).map((c) => c.id);
+                play(ids);
+              }}
+              onClearSelection={() => setSelected(EMPTY)}
+              onDraw={draw}
+            />
+            {isMyTurn && <TurnBar />}
+          </div>
+          {self.inRound && self.place === null && (
+            <Buzzer
+              enabled={canCall}
+              urgent={self.isCatchable}
+              safe={self.hasCalled}
+              onPress={() => send({ type: "call" })}
+            />
+          )}
+        </div>
+        {self.inRound && (
+          <Hand
+            cards={hand}
+            playable={playable}
+            highlight={isMyTurn}
+            selected={selected}
+            drawnCardId={table.drawnCardId}
+            onTap={onTap}
+          />
+        )}
+      </div>
+
+      <AnimatePresence>
+        {(wildFor || (isMyTurn && table.awaitingColor)) && (
+          <ColorPicker
+            onPick={(color) => (wildFor ? play(wildFor, color) : send({ type: "chooseColor", color }))}
+            onCancel={wildFor ? () => setWildFor(null) : undefined}
+          />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** What's going on, and the buttons for your turn. */
+function Status({
+  selectedCount,
+  onPlaySelected,
+  onClearSelection,
+  onDraw,
+}: {
+  selectedCount: number;
+  onPlaySelected: () => void;
+  onClearSelection: () => void;
+  onDraw: () => void;
+}) {
+  const { room, self, send, isMyTurn } = useRoom();
+  const table = room.table!;
+  const turnName = table.turnId ? playerName(room, table.turnId) : "";
+
+  let text: string;
+  let actions: ReactNode = null;
+  if (!self.inRound) {
+    text = "You'll be dealt in next round. Enjoy the show!";
+  } else if (self.place !== null) {
+    text = `You finished ${placeLabel(self.place)}! 🎉 Watching the rest…`;
+  } else if (!isMyTurn) {
+    text = table.pendingDraw > 0 ? `${turnName} faces +${table.pendingDraw}…` : `${turnName}'s turn`;
+  } else if (table.awaitingColor) {
+    text = "The round starts on a Wild: pick its color.";
+  } else if (selectedCount > 0) {
+    text = `${selectedCount} card${selectedCount === 1 ? "" : "s"} selected`;
+    actions = (
+      <>
+        <Button size="sm" onClick={onPlaySelected}>
+          Play {selectedCount}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onClearSelection}>
+          Cancel
+        </Button>
+      </>
+    );
+  } else if (table.pendingDraw > 0) {
+    text = "Stack it, or take the hit!";
+    actions = (
+      <>
+        <Button size="sm" variant="accent" onClick={onDraw}>
+          Take +{table.pendingDraw}
+        </Button>
+        {table.canChallenge && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => send({ type: "challenge" })}
+            title="If they had a card of the active color, they draw 4 instead. If not, you draw 6."
+          >
+            Challenge
+          </Button>
+        )}
+      </>
+    );
+  } else if (table.drawnCardId) {
+    text = "Play the card you drew, or keep it.";
+    actions = (
+      <Button size="sm" variant="secondary" onClick={() => send({ type: "pass" })}>
+        Keep it
+      </Button>
+    );
+  } else {
+    text = "Your turn! Play a card or draw.";
+    actions = (
+      <Button size="sm" variant="secondary" onClick={onDraw}>
+        Draw
+      </Button>
+    );
+  }
+
+  return (
+    <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
+      <p className={isMyTurn ? "font-display font-extrabold text-sun" : "text-sm font-semibold text-white/70"}>
+        {text}
+      </p>
+      <div className="flex gap-2">{actions}</div>
+    </div>
+  );
+}
+
+function TurnBar() {
+  const { room } = useRoom();
+  const { progress, seconds } = useCountdown(room.timer);
+  if (!room.timer) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+        <div
+          className={
+            progress < 0.25
+              ? "h-full bg-coral transition-[width] duration-1000 ease-linear"
+              : "h-full bg-sun transition-[width] duration-1000 ease-linear"
+          }
+          style={{ width: `${progress * 100}%` }}
+        />
+      </div>
+      <span className="w-6 text-right text-xs font-bold text-white/60 tabular-nums">{seconds}</span>
+    </div>
+  );
+}

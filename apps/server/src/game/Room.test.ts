@@ -1,0 +1,146 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { ClientMessage, RoomSnapshot, ServerMessage } from "@yunoh/shared";
+import { type PlayerConnection, Room } from "./Room";
+
+const rooms: Room[] = [];
+afterEach(() => {
+  for (const room of rooms.splice(0)) room.dispose();
+});
+
+function connect(room: Room, name: string) {
+  const inbox: ServerMessage[] = [];
+  const connection: PlayerConnection = {
+    token: `token-${name}-0123456789`,
+    name,
+    avatar: { emoji: "🦊", color: "#f43f5e" },
+    send: (message) => inbox.push(message),
+    close: () => {},
+  };
+  room.join(connection);
+  const state = (): RoomSnapshot => {
+    const last = inbox.findLast((m) => m.type === "state");
+    if (last?.type !== "state") throw new Error("no state yet");
+    return last.state;
+  };
+  return { connection, inbox, state, send: (message: ClientMessage) => room.handle(connection, message) };
+}
+
+function newRoom() {
+  const room = new Room("TEST", true);
+  rooms.push(room);
+  return room;
+}
+
+/** Plays until the round ends: every turn plays the first legal card, or draws. */
+function playOutRound(room: Room, players: ReturnType<typeof connect>[]) {
+  for (let step = 0; step < 2000; step++) {
+    const view = players[0]!.state();
+    if (view.phase !== "playing") return;
+    const turnId = view.table!.turnId!;
+    const player = players.find((p) => p.state().selfId === turnId)!;
+    const before = JSON.stringify(player.state().table);
+    for (const card of player.state().table!.hand) {
+      player.send({ type: "play", cardIds: [card.id], color: "red" });
+      if (JSON.stringify(player.state().table) !== before) break;
+    }
+    const table = player.state().table;
+    if (player.state().phase !== "playing" || !table) continue;
+    if (JSON.stringify(table) !== before) continue;
+    if (table.drawnCardId) player.send({ type: "pass" });
+    else player.send({ type: "draw" });
+  }
+  throw new Error(`round never ended (${room.code})`);
+}
+
+describe("Room", () => {
+  test("the first player to join is the host, and only the host changes settings", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    const ben = connect(room, "Ben");
+    expect(ana.state().players[0]!.isHost).toBe(true);
+    ben.send({ type: "settings", settings: { rounds: 7 } });
+    expect(ana.state().settings.rounds).toBe(3);
+    ana.send({ type: "settings", settings: { rounds: 2, multiDrop: true } });
+    expect(ben.state().settings.rounds).toBe(2);
+    expect(ben.state().settings.multiDrop).toBe(true);
+  });
+
+  test("a game needs two players", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    ana.send({ type: "start" });
+    expect(ana.state().phase).toBe("lobby");
+  });
+
+  test("hands are private: you only see your own cards", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    const ben = connect(room, "Ben");
+    ana.send({ type: "start" });
+    expect(ana.state().table!.hand).toHaveLength(7);
+    const anaIds = new Set(ana.state().table!.hand.map((c) => c.id));
+    expect(ben.state().table!.hand.some((c) => anaIds.has(c.id))).toBe(false);
+    expect(ben.state().players.find((p) => p.name === "Ana")!.cardCount).toBe(7);
+  });
+
+  test("plays every round, adds up scores and ends on the final results", () => {
+    const room = newRoom();
+    const players = [connect(room, "Ana"), connect(room, "Ben"), connect(room, "Cy")];
+    players[0]!.send({ type: "settings", settings: { rounds: 2 } });
+    players[0]!.send({ type: "start" });
+
+    playOutRound(room, players);
+    let view = players[0]!.state();
+    expect(view.phase).toBe("roundEnd");
+    expect(view.lastRound!.placements.map((p) => p.place)).toEqual([1, 2, 3]);
+    const winner = view.lastRound!.placements[0]!;
+    expect(winner.points).toBeGreaterThan(0);
+    expect(view.lastRound!.placements[2]!.points).toBe(0);
+
+    players[0]!.send({ type: "nextRound" });
+    expect(players[0]!.state().round).toBe(2);
+    playOutRound(room, players);
+    view = players[0]!.state();
+    expect(view.phase).toBe("gameEnd");
+    const total = view.players.reduce((sum, p) => sum + p.score, 0);
+    expect(total).toBeGreaterThan(winner.points);
+
+    players[0]!.send({ type: "lobby" });
+    expect(players[0]!.state().phase).toBe("lobby");
+  });
+
+  test("a refused move is reported to that player only", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    const ben = connect(room, "Ben");
+    ana.send({ type: "start" });
+    const turnId = ana.state().table!.turnId;
+    const idle = ana.state().selfId === turnId ? ben : ana;
+    const other = idle === ana ? ben : ana;
+    const before = other.inbox.length;
+    idle.send({ type: "draw" });
+    expect(idle.inbox.some((m) => m.type === "error")).toBe(true);
+    expect(other.inbox.length).toBe(before);
+  });
+
+  test("leaving mid-game with two players goes back to the lobby", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    const ben = connect(room, "Ben");
+    ana.send({ type: "start" });
+    room.leave(ben.connection);
+    expect(ana.state().phase).toBe("lobby");
+  });
+
+  test("reconnecting with the same token gets your seat and hand back", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    connect(room, "Ben");
+    ana.send({ type: "start" });
+    const hand = ana.state().table!.hand.map((c) => c.id);
+    room.disconnect(ana.connection);
+    const again = connect(room, "Ana");
+    expect(again.state().table!.hand.map((c) => c.id)).toEqual(hand);
+    expect(again.state().players).toHaveLength(2);
+  });
+});
