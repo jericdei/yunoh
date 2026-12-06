@@ -85,7 +85,6 @@ export interface RoomState {
   /** In seat order. */
   players: { id: string; token: string; name: string; avatar: Avatar; score: number }[];
   departed: [string, { id: string; score: number }][];
-  kicked: string[];
   round: { seats: string[]; dealerId: string; state: RoundState } | null;
   lastRound: RoundResult | null;
   chatLog: ChatMessage[];
@@ -103,8 +102,6 @@ export class Room {
   private readonly players = new Map<string, Player>();
   /** Scores of players who left during this game, keyed by token, so they get them back. */
   private readonly departed = new Map<string, { id: string; score: number }>();
-  /** Tokens of players the host kicked. They can't come back to this room. */
-  private readonly kicked = new Set<string>();
   private readonly timers = new Scheduler();
   /** The turn clock, separate from phase timers so it can restart on every turn. */
   private readonly turnTimer = new Scheduler();
@@ -167,7 +164,6 @@ export class Room {
         score,
       })),
       departed: [...this.departed],
-      kicked: [...this.kicked],
       round: round ? { seats: round.seats, dealerId: round.dealerId, state: round.toState() } : null,
       lastRound: this.lastRound,
       chatLog: this.chatLog,
@@ -195,7 +191,6 @@ export class Room {
     room.chatLog.push(...state.chatLog);
     room.chatSeq = state.chatSeq;
     for (const [token, entry] of state.departed) room.departed.set(token, entry);
-    for (const token of state.kicked) room.kicked.add(token);
 
     for (const saved of state.players) {
       const connection: PlayerConnection = {
@@ -254,7 +249,6 @@ export class Room {
   // ── Membership ──────────────────────────────────────────────────────────
 
   join(connection: PlayerConnection): JoinResult {
-    if (this.kicked.has(connection.token)) return { ok: false, error: KICKED_REASON };
     const active = this.findByToken(connection.token);
     if (active) return this.takeOver(active, connection);
     if (this.isFull) return { ok: false, error: "This room is full." };
@@ -423,7 +417,7 @@ export class Room {
   private kick(host: Player, targetId: string): void {
     const target = this.players.get(targetId);
     if (host.id !== this.hostId || !target || target.id === host.id) return;
-    this.kicked.add(target.token);
+    // Not a ban: they can join again (starting over at 0 points, since a kick doesn't save their score).
     if (!target.away) target.connection.close(CLOSE_CODE_KICKED, KICKED_REASON);
     this.remove(target, `${target.name} was kicked by the host`);
   }

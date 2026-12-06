@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { type ClientMessage, REACTION_COOLDOWN_MS, type RoomSnapshot, type ServerMessage } from "@yunoh/shared";
+import {
+  CLOSE_CODE_KICKED,
+  type ClientMessage,
+  REACTION_COOLDOWN_MS,
+  type RoomSnapshot,
+  type ServerMessage,
+} from "@yunoh/shared";
 import { type PlayerConnection, Room } from "./Room";
 import type { Round } from "./Round";
 
@@ -325,6 +331,20 @@ describe("Room", () => {
     now += REACTION_COOLDOWN_MS - 1_200; // A bit early (network jitter) still counts.
     ana.send({ type: "react", emoji: "👏" });
     expect(reactions()).toEqual(["🔥", "💀", "👏"]);
+  });
+
+  test("a kicked player is removed but can join again", () => {
+    const room = newRoom();
+    const ana = connect(room, "Ana");
+    const ben = connect(room, "Ben");
+    const closes: number[] = [];
+    ben.connection.close = (code) => closes.push(code);
+    ana.send({ type: "kick", playerId: ben.state().selfId });
+    expect(closes).toEqual([CLOSE_CODE_KICKED]);
+    expect(ana.state().players.map((p) => p.name)).toEqual(["Ana"]);
+
+    expect(room.join({ ...ben.connection, send: () => {} })).toEqual({ ok: true });
+    expect(ana.state().players.map((p) => p.name)).toEqual(["Ana", "Ben"]);
   });
 
   test("chat is rate limited per player", () => {

@@ -60,6 +60,8 @@ export function useRoomConnection(code: string, profile: Profile | null) {
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [error, setError] = useState<string | null>(null);
+  /** The host kicked us. Not a ban: the player may join again. */
+  const [kicked, setKicked] = useState(false);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [bus] = useState(() => new EventBus());
   const socketRef = useRef<WebSocket | null>(null);
@@ -77,6 +79,7 @@ export function useRoomConnection(code: string, profile: Profile | null) {
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     setStatus("connecting");
     setError(null);
+    setKicked(false);
 
     const connect = () => {
       clearTimeout(retryTimer);
@@ -134,6 +137,7 @@ export function useRoomConnection(code: string, profile: Profile | null) {
         if (event.code === CLOSE_CODE_REPLACED || event.code === CLOSE_CODE_KICKED) {
           disposed = true;
           setError(event.reason);
+          setKicked(event.code === CLOSE_CODE_KICKED);
           return;
         }
         if (!everJoined && attempt >= RETRY_DELAYS_MS.length) {
@@ -180,5 +184,5 @@ export function useRoomConnection(code: string, profile: Profile | null) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   }, []);
 
-  return { room, status, error, bus, send, chat };
+  return { room, status, error, kicked, bus, send, chat };
 }

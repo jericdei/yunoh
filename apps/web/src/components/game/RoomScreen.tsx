@@ -50,7 +50,7 @@ function ConnectedRoom({
   profile: Profile;
   onProfileChange: (profile: Profile) => void;
 }) {
-  const { room, status, error, bus, send, chat } = useRoomConnection(code, profile);
+  const { room, status, error, kicked, bus, send, chat } = useRoomConnection(code, profile);
   useGameSounds(room, bus);
   useBackGuard(() => send({ type: "leave" }));
   const rename = useCallback(
@@ -65,9 +65,17 @@ function ConnectedRoom({
 
   if (error) {
     return (
-      <FullScreenMessage title="Oops!">
+      <FullScreenMessage title={kicked ? "Kicked" : "Oops!"}>
         <p className="text-white/60">{error}</p>
-        <HomeLink />
+        {kicked ? (
+          <div className="flex justify-center gap-3">
+            {/* The tab remembers this room, so reloading joins it straight away. */}
+            <Button onClick={() => window.location.reload()}>Join again</Button>
+            <HomeLink />
+          </div>
+        ) : (
+          <HomeLink />
+        )}
       </FullScreenMessage>
     );
   }
