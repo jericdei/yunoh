@@ -1,6 +1,6 @@
 # yunoh
 
-A real-time multiplayer last-card game for 2–10 players. Match the pile by color, number or symbol,
+A real-time multiplayer last-card game for 2–20 players. Match the pile by color, number or symbol,
 stack +2s and +4s, and hit the buzzer before you're down to one card.
 
 ## Stack

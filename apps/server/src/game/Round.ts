@@ -13,6 +13,7 @@ import {
   handPoints,
   hasColor,
   isWild,
+  PLAYERS_PER_DECK,
   type PlayContext,
 } from "@yunoh/shared";
 import { pickOne, shuffle } from "./random";
@@ -104,7 +105,8 @@ export class Round {
       this.load(options.state);
       return;
     }
-    this.drawPile = options.deck ? [...options.deck] : shuffle(createDeck(), this.random);
+    const decks = Math.ceil(this.seats.length / PLAYERS_PER_DECK);
+    this.drawPile = options.deck ? [...options.deck] : shuffle(createDeck(decks), this.random);
     this.deal();
   }
 

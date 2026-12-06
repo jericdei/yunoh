@@ -33,8 +33,8 @@ export const LIMITS = {
   rounds: { min: 1, max: 10 },
   /** Seconds a player has for their turn before the game moves for them. */
   turnTime: { min: 10, max: 60 },
-  /** 108 cards, 7 each: 10 players still leaves a draw pile. */
-  maxPlayers: { min: 2, max: 10 },
+  /** Over `PLAYERS_PER_DECK`, a second deck is shuffled in so everyone gets a hand and a pile is left. */
+  maxPlayers: { min: 2, max: 20 },
   /**
    * Seconds the last two players get once a round of 3+ is down to them; then the higher hand
    * loses. 0 turns it off.
@@ -71,6 +71,8 @@ export const CHAT = {
 
 export const MIN_PLAYERS_TO_START = 2;
 export const HAND_SIZE = 7;
+/** 108 cards, 7 each: one deck still leaves a draw pile for 10 players. Each 10 more add a deck. */
+export const PLAYERS_PER_DECK = 10;
 
 /** Invite codes are this many characters (32-letter alphabet, so ~1M possible rooms). */
 export const ROOM_CODE_LENGTH = 4;

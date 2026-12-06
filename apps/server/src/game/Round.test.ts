@@ -62,6 +62,16 @@ describe("dealing", () => {
     expect(round.color).toBe("red");
   });
 
+  test("big tables play with two decks, so 20 players still leave a draw pile", () => {
+    const seats = Array.from({ length: 20 }, (_, i) => `p${i}`);
+    const round = new Round({ seats, dealerId: "p19", rules: RULES });
+    for (const id of seats) expect(round.handOf(id)).toHaveLength(HAND_SIZE);
+    const all = [...seats.flatMap((id) => round.handOf(id)), ...round.visibleDiscard];
+    // 216 cards, 140 dealt: about 75 left after the starting card(s).
+    expect(round.drawPileCount).toBeGreaterThan(60);
+    expect(new Set(all.map((c) => c.id)).size).toBe(all.length);
+  });
+
   test("a starting skip skips the first player", () => {
     const { round } = setup({ hands: [[], [], []], first: card("skip", "blue") });
     expect(round.current).toBe("p1");

@@ -3,7 +3,7 @@
 import type { PlayerInfo } from "@yunoh/shared";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CardBack } from "@/components/cards/PlayingCard";
 import { AvatarBadge } from "@/components/ui/AvatarBadge";
 import { useCountdown } from "@/hooks/useCountdown";
@@ -55,8 +55,14 @@ function Seat({ player }: { player: PlayerInfo }) {
     setTimeout(() => setFlash(null), 1100);
   });
 
+  // At a big table the row scrolls: keep whoever's turn it is in view.
+  const seatRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isTurn) seatRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+  }, [isTurn]);
+
   return (
-    <div className="relative flex w-[4.6rem] shrink-0 flex-col items-center gap-1 sm:w-24">
+    <div ref={seatRef} className="relative flex w-[4.6rem] shrink-0 flex-col items-center gap-1 sm:w-24">
       {isHost && (
         <button
           type="button"

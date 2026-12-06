@@ -38,13 +38,21 @@ export interface PlayContext {
   rules: HouseRules;
 }
 
-/** The standard 108-card deck: per color one 0, two of 1–9, two of each action; 4 wilds and 4 wild +4s. */
-export function createDeck(): Card[] {
+/**
+ * The standard 108-card deck: per color one 0, two of 1–9, two of each action; 4 wilds and 4 wild +4s.
+ * Big tables play with several decks shuffled together (card ids stay unique).
+ */
+export function createDeck(decks = 1): Card[] {
   const cards: Card[] = [];
   let n = 0;
   const add = (kind: CardKind, color: CardColor | null, value: number | null = null) =>
     cards.push({ id: `c${n++}`, kind, color, value });
 
+  for (let deck = 0; deck < decks; deck++) addDeck(add);
+  return cards;
+}
+
+function addDeck(add: (kind: CardKind, color: CardColor | null, value?: number | null) => void): void {
   for (const color of CARD_COLORS) {
     add("number", color, 0);
     for (let copy = 0; copy < 2; copy++) {
@@ -58,7 +66,6 @@ export function createDeck(): Card[] {
     add("wild", null);
     add("wild4", null);
   }
-  return cards;
 }
 
 export const isWild = (card: Card): boolean => card.kind === "wild" || card.kind === "wild4";
