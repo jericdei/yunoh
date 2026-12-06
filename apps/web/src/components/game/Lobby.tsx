@@ -12,7 +12,16 @@ import { anchorRef } from "./anchors";
 import { CopyInvite } from "./CopyInvite";
 import { useRoom } from "./RoomContext";
 
-type NumericSetting = keyof Pick<RoomSettings, "rounds" | "turnTime" | "maxPlayers" | "showdownTime" | "roundTime">;
+type NumericSetting = keyof Pick<
+  RoomSettings,
+  "rounds" | "turnTime" | "maxPlayers" | "showdownTime" | "roundTime" | "gameTime"
+>;
+
+/** 90 → "1½ min". */
+const minutes = (n: number) => (n === 0 ? "Off" : `${String(n / 60).replace(".5", "½")} min`);
+
+/** These clocks are off while the game timer is on. */
+const REPLACED_BY_GAME_TIMER: NumericSetting[] = ["showdownTime", "roundTime"];
 type RuleSetting = keyof Pick<RoomSettings, "stackDrawTwo" | "stackDrawFour" | "multiDrop">;
 
 const NUMERIC_SETTINGS: { key: NumericSetting; label: string; options: number[]; format?: (n: number) => string }[] = [
@@ -34,8 +43,13 @@ const NUMERIC_SETTINGS: { key: NumericSetting; label: string; options: number[];
     key: "roundTime",
     label: "Round timer",
     options: [0, 60, 90, 120, 180, 240, 300, 420, 600],
-    // 90 → "1½ min".
-    format: (n) => (n === 0 ? "Off" : `${String(n / 60).replace(".5", "½")} min`),
+    format: minutes,
+  },
+  {
+    key: "gameTime",
+    label: "Game timer",
+    options: [0, 180, 300, 420, 600, 900, 1200, 1800],
+    format: minutes,
   },
 ];
 
@@ -104,27 +118,36 @@ export function Lobby() {
           <PanelTitle>Game settings</PanelTitle>
           <fieldset disabled={!isHost} className="space-y-4">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {NUMERIC_SETTINGS.map(({ key, label, options, format = String }) => (
-                <label key={key} className="space-y-1">
-                  <span className="text-[11px] font-semibold tracking-wide text-white/50 uppercase">{label}</span>
-                  <select
-                    value={settings[key]}
-                    onChange={(e) => update({ [key]: Number(e.target.value) })}
-                    className="h-11 w-full cursor-pointer rounded-xl border border-white/10 bg-felt-800 px-3 font-semibold outline-none focus:border-sun/60 disabled:cursor-default disabled:opacity-70"
-                  >
-                    {options.map((option) => (
-                      <option key={option} value={option}>
-                        {format(option)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
+              {NUMERIC_SETTINGS.map(({ key, label, options, format = String }) => {
+                // Kept as set, so turning the game timer off brings them back.
+                const replaced = settings.gameTime > 0 && REPLACED_BY_GAME_TIMER.includes(key);
+                return (
+                  <label key={key} className="space-y-1">
+                    <span className="text-[11px] font-semibold tracking-wide text-white/50 uppercase">{label}</span>
+                    <select
+                      value={replaced ? "replaced" : settings[key]}
+                      disabled={replaced}
+                      onChange={(e) => update({ [key]: Number(e.target.value) })}
+                      className="h-11 w-full cursor-pointer rounded-xl border border-white/10 bg-felt-800 px-3 font-semibold outline-none focus:border-sun/60 disabled:cursor-default disabled:opacity-70"
+                    >
+                      {replaced && <option value="replaced">Off (game timer)</option>}
+                      {options.map((option) => (
+                        <option key={option} value={option}>
+                          {format(option)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
             </div>
             <p className="-mt-2 text-xs text-white/45">
               1v1 showdown: with 3+ players, the last two get this long, then the highest hand loses.
               <br />
               Round timer: each time it runs out, the lowest hand takes the next place and it starts over.
+              <br />
+              Game timer: each round lasts this long, then everyone still playing is placed by hand value (lowest
+              first). Turns the other two off.
             </p>
 
             <div className="space-y-2">

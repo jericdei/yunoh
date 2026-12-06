@@ -23,6 +23,8 @@ export const roomSettingsSchema = z.object({
   showdownTime: z.union([z.literal(0), intInRange(LIMITS.showdownTime)]),
   /** 0 = off. */
   roundTime: z.union([z.literal(0), intInRange(LIMITS.roundTime)]),
+  /** 0 = off. When on, the round and showdown clocks are off. */
+  gameTime: z.union([z.literal(0), intInRange(LIMITS.gameTime)]),
   stackDrawTwo: z.boolean(),
   stackDrawFour: z.boolean(),
   multiDrop: z.boolean(),
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: z.infer<typeof roomSettingsSchema> = {
   maxPlayers: 8,
   showdownTime: 60,
   roundTime: 0,
+  gameTime: 0,
   stackDrawTwo: true,
   stackDrawFour: true,
   multiDrop: false,

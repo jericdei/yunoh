@@ -86,6 +86,8 @@ export interface RoomSnapshot {
   roundTimer: PhaseTimer | null;
   /** Running once a round of 3+ players is down to the last two (the round clock stops then). */
   showdown: PhaseTimer | null;
+  /** The game timer (`settings.gameTime`): when it runs out the round ends, placed by hand value. */
+  gameTimer: PhaseTimer | null;
   lastRound: RoundResult | null;
 }
 

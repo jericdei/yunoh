@@ -52,7 +52,13 @@ next place and scores those points.
 the fewest card points takes the next place and scores everyone else's cards, then the clock starts over for
 the rest (it also starts over when someone empties their hand). When the 1v1 showdown is on, it takes over once two players are left.
 
-Equal points, for either clock: fewer cards wins, then whoever isn't on turn.
+**Game timer** (off by default): every round gets this long. When it runs out the round ends and everyone still
+playing is placed by card points, lowest first (each scoring the cards of those placed below them). While it's
+on, the 1v1 showdown and round timer are off.
+
+Equal points, for any clock: fewer cards wins, then whoever isn't on turn.
+
+**Reactions:** one at a time. Each emoji plays its own sound, then the bar rests for 3 seconds.
 
 **House rules** (host, in the lobby): stack +2s (on by default, never on a +4), stack +4s (on by
 default, also on top of a +2 chain), drop doubles: identical number cards together (off by default).

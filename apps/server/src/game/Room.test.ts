@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import type { ClientMessage, RoomSnapshot, ServerMessage } from "@yunoh/shared";
+import { type ClientMessage, REACTION_COOLDOWN_MS, type RoomSnapshot, type ServerMessage } from "@yunoh/shared";
 import { type PlayerConnection, Room } from "./Room";
 import type { Round } from "./Round";
 
@@ -225,6 +225,55 @@ describe("Room", () => {
     }
   });
 
+  test("the game timer ends the round, placing everyone by hand value, and turns the other clocks off", () => {
+    jest.useFakeTimers();
+    try {
+      const room = newRoom();
+      const players = ["Ana", "Ben", "Cy", "Dee"].map((name) => connect(room, name));
+      const host = players[0]!;
+      // A 60s turn clock: nobody times out (and draws) before the game timer runs out.
+      host.send({
+        type: "settings",
+        settings: { rounds: 2, gameTime: 60, turnTime: 60, roundTime: 30, showdownTime: 30 },
+      });
+      host.send({ type: "start" });
+      let view = host.state();
+      expect(view.gameTimer).toMatchObject({ totalMs: 60_000, remainingMs: 60_000 });
+      expect(view.roundTimer).toBeNull();
+
+      // Known hands: Dee 3 points, Ana 9, Cy 20 (a Skip), Ben 50 (a Wild).
+      const round = (room as unknown as { round: Round }).round;
+      const ids = Object.fromEntries(view.players.map((p) => [p.name, p.id]));
+      const num = (id: string, value: number) => ({ id, kind: "number" as const, color: "red" as const, value });
+      round.hands.set(ids.Dee!, [num("d1", 1), num("d2", 2)]);
+      round.hands.set(ids.Ana!, [num("a1", 9)]);
+      round.hands.set(ids.Cy!, [{ id: "c1", kind: "skip", color: "blue", value: null }]);
+      round.hands.set(ids.Ben!, [{ id: "b1", kind: "wild", color: null, value: null }]);
+
+      // The round clock (30s) would have knocked someone out by now: it's off.
+      jest.advanceTimersByTime(59_000);
+      expect(host.state().players.every((p) => p.place === null)).toBe(true);
+      expect(host.state().phase).toBe("playing");
+      expect(host.state().showdown).toBeNull();
+
+      jest.advanceTimersByTime(1_000);
+      view = host.state();
+      expect(view.phase).toBe("roundEnd");
+      expect(view.lastRound!.placements).toMatchObject([
+        { name: "Dee", place: 1, points: 79 },
+        { name: "Ana", place: 2, points: 70 },
+        { name: "Cy", place: 3, points: 50 },
+        { name: "Ben", place: 4, points: 0, cardsLeft: 1 },
+      ]);
+
+      // The next round gets a fresh clock.
+      host.send({ type: "nextRound" });
+      expect(host.state().gameTimer).toMatchObject({ remainingMs: 60_000 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("the round clock starts over when a player empties their hand", () => {
     jest.useFakeTimers();
     try {
@@ -260,7 +309,7 @@ describe("Room", () => {
     }
   });
 
-  test("reactions reach everyone, with a short cooldown per player", () => {
+  test("reactions reach everyone, one at a time per player", () => {
     let now = 0;
     const room = new Room("TEST", true, { now: () => now });
     rooms.push(room);
@@ -271,8 +320,11 @@ describe("Room", () => {
     ana.send({ type: "react", emoji: "🔥" });
     ana.send({ type: "react", emoji: "😂" }); // Too soon: dropped.
     now += 1_000;
+    ana.send({ type: "react", emoji: "😭" }); // Still cooling down.
+    ben.send({ type: "react", emoji: "💀" }); // Ben's cooldown is his own.
+    now += REACTION_COOLDOWN_MS - 1_200; // A bit early (network jitter) still counts.
     ana.send({ type: "react", emoji: "👏" });
-    expect(reactions()).toEqual(["🔥", "👏"]);
+    expect(reactions()).toEqual(["🔥", "💀", "👏"]);
   });
 
   test("chat is rate limited per player", () => {
@@ -349,6 +401,24 @@ describe("Room", () => {
       expect(view.roundTimer).toMatchObject({ remainingMs: 70_000, totalMs: 120_000 });
       // Whoever's turn it is (maybe Ben, still away) has a full turn clock, not the short away one.
       expect(view.timer).toMatchObject({ remainingMs: 30_000 });
+    });
+
+    test("the game timer resumes with the time it had left", () => {
+      let now = 0;
+      const room = new Room("TEST", true, { now: () => now });
+      rooms.push(room);
+      const ana = connect(room, "Ana");
+      connect(room, "Ben");
+      ana.send({ type: "settings", settings: { gameTime: 300 } });
+      ana.send({ type: "start" });
+      now += 100_000;
+
+      const view = connect(
+        restart(room, () => now),
+        "Ana",
+      ).state();
+      expect(view.gameTimer).toMatchObject({ remainingMs: 200_000, totalMs: 300_000 });
+      expect(view.roundTimer).toBeNull();
     });
 
     test("round results keep counting down to the next round", () => {

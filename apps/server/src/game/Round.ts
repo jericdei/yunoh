@@ -403,6 +403,11 @@ export class Round {
     if (this.current === id && this.drawnCardId) this.pass(id);
   }
 
+  /** The game timer ran out: everyone still playing is placed by hand value, lowest first. */
+  endAllByTime(): void {
+    while (this.endByTime());
+  }
+
   /**
    * The round clock ran out: the lowest hand (by points, then by card count, then whoever isn't on
    * turn, then seat order) finishes on the spot, scores everyone else's cards and gives up its own. The others play

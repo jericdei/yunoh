@@ -235,28 +235,33 @@ function Status({
 }
 
 /**
- * Whichever round clock is running: the elimination clock (lowest hand takes the next place) or,
- * once a round of 3+ is down to two, the showdown (highest hand loses).
+ * Whichever round clock is running: the game timer (everyone placed by hand value), the
+ * elimination clock (lowest hand takes the next place) or, once a round of 3+ is down to two, the
+ * showdown (highest hand loses).
  */
 function RoundClock() {
   const { room } = useRoom();
   const showdown = room.showdown !== null;
-  const timer = room.showdown ?? room.roundTimer;
+  const timer = room.gameTimer ?? room.showdown ?? room.roundTimer;
   const { seconds } = useCountdown(timer);
   if (!timer) return null;
   const urgent = seconds <= 10;
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  const rule = showdown ? "highest hand loses" : "lowest hand goes out";
+  const [name, rule] = room.gameTimer
+    ? ["Game timer", "lowest hand wins"]
+    : showdown
+      ? ["Showdown", "highest hand loses"]
+      : ["Round timer", "lowest hand goes out"];
   return (
     <div
       role="timer"
-      aria-label={`${showdown ? "Showdown" : "Round timer"}: ${seconds} seconds left, then the ${rule}`}
+      aria-label={`${name}: ${seconds} seconds left, then the ${rule}`}
       className={cn(
         "absolute top-1 left-1/2 z-10 flex -translate-x-1/2 animate-pop-in items-center gap-2 rounded-full px-3 py-1 text-sm font-bold whitespace-nowrap shadow-lg ring-1",
         urgent ? "animate-shake bg-coral text-white ring-white/30" : "bg-felt-800/95 text-white/85 ring-white/10",
       )}
     >
-      <span aria-hidden>{showdown ? "⚔️" : "⏱️"}</span>
+      <span aria-hidden>{showdown ? "⚔️" : room.gameTimer ? "⏳" : "⏱️"}</span>
       {showdown && <span className="font-display tracking-wide uppercase">Showdown</span>}
       <span className="font-mono tabular-nums">{clock}</span>
       <span className={cn("hidden text-xs font-semibold sm:inline", urgent ? "text-white/85" : "text-white/50")}>

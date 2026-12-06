@@ -1,8 +1,8 @@
 "use client";
 
-import type { GameEvent, RoomSnapshot } from "@yunoh/shared";
+import type { GameEvent, Reaction, RoomSnapshot } from "@yunoh/shared";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { type AudioPrefs, sound } from "@/lib/sound";
+import { type AudioPrefs, type Sfx, sound } from "@/lib/sound";
 import type { EventBus } from "./useRoomConnection";
 
 const SERVER_PREFS: AudioPrefs = { music: true, sfx: true };
@@ -19,7 +19,18 @@ export function useAudioPrefs() {
   return { prefs, setPrefs: (patch: Partial<AudioPrefs>) => sound.setPrefs(patch) };
 }
 
-function soundFor(event: GameEvent, selfId: string | undefined): Parameters<typeof sound.play>[0] | null {
+const REACTION_SOUNDS: Record<Reaction, Sfx> = {
+  "👍": "react-thumbs",
+  "😂": "react-laugh",
+  "😮": "react-wow",
+  "😭": "react-cry",
+  "😡": "react-angry",
+  "🔥": "react-fire",
+  "👏": "react-clap",
+  "💀": "react-skull",
+};
+
+function soundFor(event: GameEvent, selfId: string | undefined): Sfx | null {
   switch (event.kind) {
     case "deal":
     case "shuffle":
@@ -31,7 +42,7 @@ function soundFor(event: GameEvent, selfId: string | undefined): Parameters<type
     case "skip":
       return "skip";
     case "call":
-      return "call";
+      return "yunoh";
     case "caught":
       return "caught";
     case "challenge":
@@ -43,7 +54,7 @@ function soundFor(event: GameEvent, selfId: string | undefined): Parameters<type
     case "color":
       return "select";
     case "reaction":
-      return null;
+      return REACTION_SOUNDS[event.emoji];
     case "notice":
       return event.tone === "warning" ? "error" : null;
   }

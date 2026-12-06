@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Logo } from "@/components/ui/Logo";
 import { cn } from "@/lib/cn";
 import { AudioToggles } from "./AudioToggles";
-import { Reactions } from "./Reactions";
 import { useRoom } from "./RoomContext";
 import { DealerBadge, leaderIds, Score } from "./Seats";
 
@@ -47,7 +46,6 @@ export function TopBar() {
         </span>
       )}
       <div className="flex-1" />
-      <Reactions />
       <AudioToggles />
       <button
         type="button"

@@ -62,6 +62,9 @@ function ordinal(n: number): string {
   return `${n}${suffix}`;
 }
 
+/** How much earlier than the cooldown a reaction may arrive and still count. */
+const REACTION_JITTER_MS = 500;
+
 /** How long a disconnected player keeps their seat before they're removed from the room. */
 export const AWAY_TIMEOUT_MS = 5 * 60_000;
 
@@ -88,7 +91,7 @@ export interface RoomState {
   chatLog: ChatMessage[];
   chatSeq: number;
   /** What was left on each running clock when the room was saved; they resume from there. */
-  clocks: { phaseMs: number | null; roundMs: number | null; showdownMs: number | null };
+  clocks: { phaseMs: number | null; roundMs: number | null; showdownMs: number | null; gameMs?: number | null };
 }
 
 /**
@@ -113,6 +116,9 @@ export class Room {
   /** The last two players' clock (`settings.showdownTime`), in rounds dealt to 3+. */
   private readonly showdownTimer = new Scheduler();
   private showdown: { endsAt: number; totalMs: number } | null = null;
+  /** The per-round game clock (`settings.gameTime`). When it's on, the two clocks above are off. */
+  private readonly gameTimer = new Scheduler();
+  private gameClock: { endsAt: number; totalMs: number } | null = null;
   private readonly awayTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly now: () => number;
   private settings: RoomSettings = structuredClone(DEFAULT_SETTINGS);
@@ -170,6 +176,7 @@ export class Room {
         phaseMs: this.phase === "roundEnd" || this.phase === "gameEnd" ? left(this.deadline) : null,
         roundMs: left(this.roundClock),
         showdownMs: left(this.showdown),
+        gameMs: left(this.gameClock),
       },
     });
   }
@@ -218,6 +225,7 @@ export class Room {
         state: state.round.state,
       });
       room.graceUntil = room.now() + RESTORE_GRACE_MS;
+      if (clocks.gameMs != null) room.startGameClock(room.round, clocks.gameMs);
       if (clocks.roundMs !== null) room.startRoundClock(room.round, clocks.roundMs);
       if (clocks.showdownMs !== null) room.armShowdown(room.round, clocks.showdownMs);
       room.syncTurnClock();
@@ -335,6 +343,7 @@ export class Room {
     this.turnTimer.clear();
     this.roundTimer.clear();
     this.showdownTimer.clear();
+    this.gameTimer.clear();
     for (const handle of this.awayTimers.values()) clearTimeout(handle);
     this.awayTimers.clear();
   }
@@ -451,10 +460,14 @@ export class Room {
     this.broadcast({ type: "chat", messages: [message] });
   }
 
-  /** Too fast is dropped silently: it's a stream of emojis, not something to warn about. */
+  /**
+   * Too fast is dropped silently (the client already greys the buttons out). A little slack, so
+   * network jitter doesn't drop one the client waited the full cooldown for.
+   */
   private react(player: Player, emoji: Reaction): void {
     const now = this.now();
-    if (now - (this.lastReactionAt.get(player.id) ?? -Infinity) < REACTION_COOLDOWN_MS) return;
+    const since = now - (this.lastReactionAt.get(player.id) ?? -Infinity);
+    if (since < REACTION_COOLDOWN_MS - REACTION_JITTER_MS) return;
     this.lastReactionAt.set(player.id, now);
     this.broadcast({ type: "event", event: { kind: "reaction", playerId: player.id, emoji } });
   }
@@ -491,6 +504,7 @@ export class Room {
       random: this.deps.random,
       onEvent: (event) => this.broadcast({ type: "event", event }),
     });
+    this.startGameClock(this.round);
     this.startRoundClock(this.round);
     this.afterAction();
   }
@@ -514,7 +528,7 @@ export class Room {
    */
   private startRoundClock(round: Round, leftMs?: number): void {
     const seconds = this.settings.roundTime;
-    if (seconds === 0) return;
+    if (seconds === 0 || this.settings.gameTime > 0) return;
     this.roundTimer.clear();
     this.roundClockFinished = round.finished.length;
     const totalMs = seconds * 1000;
@@ -533,10 +547,34 @@ export class Room {
     });
   }
 
+  /** The game timer: one clock per round. When it runs out, everyone left is placed by hand value. */
+  private startGameClock(round: Round, leftMs?: number): void {
+    const seconds = this.settings.gameTime;
+    if (seconds === 0) return;
+    this.gameTimer.clear();
+    const totalMs = seconds * 1000;
+    const runMs = leftMs ?? totalMs;
+    this.gameClock = { endsAt: this.now() + runMs, totalMs };
+    this.gameTimer.after(runMs, () => {
+      if (this.round !== round || this.phase !== "playing") return;
+      this.gameClock = null;
+      this.notice("Time's up! Everyone still playing is placed by hand value", "danger");
+      round.endAllByTime();
+      this.afterAction();
+    });
+  }
+
   /** A round dealt to 3+ players is down to two: the showdown clock (once per round) replaces the round clock. */
   private startShowdown(round: Round): void {
     const seconds = this.settings.showdownTime;
-    if (this.showdown || seconds === 0 || round.hands.size <= 2 || round.activeIds.length !== 2) return;
+    if (
+      this.showdown ||
+      seconds === 0 ||
+      this.settings.gameTime > 0 ||
+      round.hands.size <= 2 ||
+      round.activeIds.length !== 2
+    )
+      return;
     this.roundTimer.clear();
     this.roundClock = null;
     this.notice(`Showdown! ${seconds}s left, then the highest hand loses`, "info");
@@ -638,6 +676,8 @@ export class Room {
     this.roundClock = null;
     this.showdownTimer.clear();
     this.showdown = null;
+    this.gameTimer.clear();
+    this.gameClock = null;
     this.phase = phase;
     this.deadline = durationMs ? { endsAt: this.now() + durationMs, totalMs: durationMs } : null;
     if (durationMs && onTimeout) this.timers.after(durationMs, onTimeout);
@@ -714,6 +754,10 @@ export class Room {
       showdown:
         this.showdown && round
           ? { remainingMs: Math.max(0, this.showdown.endsAt - this.now()), totalMs: this.showdown.totalMs }
+          : null,
+      gameTimer:
+        this.gameClock && round
+          ? { remainingMs: Math.max(0, this.gameClock.endsAt - this.now()), totalMs: this.gameClock.totalMs }
           : null,
       lastRound: this.phase === "playing" ? null : this.lastRound,
     };

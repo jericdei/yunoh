@@ -3,9 +3,7 @@
  *
  * - Jingles are short CC0 recordings in `public/sounds` (see CREDITS.txt there), decoded once and
  *   played through the Web Audio API so they can overlap.
- * - Card sounds (flick, draw, shuffle) and the buzzer are synthesized, so they cost no downloads.
- *   The buzzer shouts "YUNOH!" with the browser's speech synthesis. Drop a recording at
- *   `public/sounds/yunoh.mp3` and it's used instead.
+ * - Card sounds (flick, draw, shuffle) are synthesized, so they cost no downloads.
  * - Background music streams through an <audio> element routed into the same AudioContext
  *   (iOS ignores `audio.volume`, so a GainNode is the only way to set its level or fade it).
  *
@@ -23,14 +21,23 @@ const SAMPLES = [
   "close",
   "tick",
   "chat",
+  /** The buzzer. */
   "yunoh",
+  "react-thumbs",
+  "react-laugh",
+  "react-wow",
+  "react-cry",
+  "react-angry",
+  "react-fire",
+  "react-clap",
+  "react-skull",
 ] as const;
 type Sample = (typeof SAMPLES)[number];
 
-const SYNTHS = ["card", "draw", "shuffle", "buzzer", "caught", "skip", "error", "select"] as const;
+const SYNTHS = ["card", "draw", "shuffle", "caught", "skip", "error", "select"] as const;
 type Synth = (typeof SYNTHS)[number];
 
-export type Sfx = Sample | Synth | "call";
+export type Sfx = Sample | Synth;
 
 export interface AudioPrefs {
   music: boolean;
@@ -38,7 +45,7 @@ export interface AudioPrefs {
 }
 
 /** Bump when a file in public/sounds changes, so browsers fetch the new one. */
-const SOUND_VERSION = 1;
+const SOUND_VERSION = 2;
 const STORAGE_KEY = "yunoh:audio";
 const MUSIC_VOLUME = 0.2;
 const SFX_VOLUME = 0.6;
@@ -104,8 +111,6 @@ function audio(): AudioContext | null {
 
 const samples = new Map<Sample, AudioBuffer>();
 const loading = new Map<Sample, Promise<AudioBuffer | null>>();
-/** Optional samples that turned out not to exist (only `yunoh` is optional). */
-const missing = new Set<Sample>();
 
 const decode = (ctx: AudioContext, data: ArrayBuffer) =>
   new Promise<AudioBuffer>((resolve, reject) => ctx.decodeAudioData(data, resolve, reject));
@@ -113,14 +118,10 @@ const decode = (ctx: AudioContext, data: ArrayBuffer) =>
 function loadSample(ctx: AudioContext, name: Sample): Promise<AudioBuffer | null> {
   const cached = samples.get(name);
   if (cached) return Promise.resolve(cached);
-  if (missing.has(name)) return Promise.resolve(null);
   let pending = loading.get(name);
   if (!pending) {
     pending = fetch(soundUrl(name))
-      .then((res) => {
-        if (res.status === 404) missing.add(name);
-        return res.ok ? res.arrayBuffer() : Promise.reject(new Error(res.statusText));
-      })
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(res.statusText))))
       .then((data) => decode(ctx, data))
       .then((buffer) => {
         samples.set(name, buffer);
@@ -219,36 +220,7 @@ function playSynth(ctx: AudioContext, name: Synth): void {
       tone(ctx, t + 0.24, 349, 0.22, { type: "triangle", gain: 0.25, slideTo: 330 });
       tone(ctx, t + 0.48, 311, 0.5, { type: "triangle", gain: 0.25, slideTo: 262 });
       return;
-    case "buzzer":
-      // Game-show air horn: a bright chord with a quick upward bend.
-      for (const freq of [523, 659, 784]) {
-        tone(ctx, t, freq * 0.94, 0.5, { type: "sawtooth", gain: 0.07, slideTo: freq });
-        tone(ctx, t, freq * 2, 0.35, { type: "square", gain: 0.02 });
-      }
-      return;
   }
-}
-
-/** The buzzer: the recorded shout if there is one, otherwise a horn and a synthesized voice. */
-function playCall(ctx: AudioContext): void {
-  void loadSample(ctx, "yunoh").then((buffer) => {
-    if (buffer) return playBuffer(ctx, buffer);
-    playSynth(ctx, "buzzer");
-    speak("Yoo noh!");
-  });
-}
-
-function speak(text: string): void {
-  const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
-  if (!synth) return;
-  synth.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = 1.15;
-  utterance.pitch = 1.4;
-  utterance.volume = 1;
-  const english = synth.getVoices().find((voice) => voice.lang.startsWith("en"));
-  if (english) utterance.voice = english;
-  synth.speak(utterance);
 }
 
 // ── Playing ──────────────────────────────────────────────────────────────
@@ -263,7 +235,6 @@ function playSfx(name: Sfx): void {
 
   const ctx = audio();
   if (!ctx || !sfxBus) return;
-  if (name === "call") return playCall(ctx);
   if ((SYNTHS as readonly string[]).includes(name)) return playSynth(ctx, name as Synth);
   const sample = samples.get(name as Sample);
   if (sample) playBuffer(ctx, sample);
@@ -273,10 +244,7 @@ function playSfx(name: Sfx): void {
 function preloadSfx(): void {
   if (!getPrefs().sfx) return;
   const ctx = audio();
-  // `yunoh` is optional: it is only looked for when the buzzer first sounds.
-  if (ctx) for (const name of SAMPLES) if (name !== "yunoh") void loadSample(ctx, name);
-  // Chrome loads voices asynchronously; asking early means they're ready for the first buzz.
-  window.speechSynthesis?.getVoices();
+  if (ctx) for (const name of SAMPLES) void loadSample(ctx, name);
 }
 
 // ── Background music ─────────────────────────────────────────────────────

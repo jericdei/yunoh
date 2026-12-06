@@ -45,16 +45,21 @@ export const LIMITS = {
    * and it starts again for the rest. 0 turns it off.
    */
   roundTime: { min: 30, max: 600 },
+  /**
+   * Seconds each round lasts. When it runs out the round ends and everyone still playing is placed
+   * by hand value (lowest first). Replaces the round and showdown clocks. 0 turns it off.
+   */
+  gameTime: { min: 60, max: 1800 },
   /** Characters in one chat message. */
   chatLength: 200,
 } as const;
 
-/** Emojis players can send flying out of their avatar. Repeatable, nothing is stored. */
+/** Emojis players can send flying out of their avatar, each with its own sound. Nothing is stored. */
 export const REACTIONS = ["👍", "😂", "😮", "😭", "😡", "🔥", "👏", "💀"] as const;
 export type Reaction = (typeof REACTIONS)[number];
 
-/** Minimum gap between one player's reactions: spammy on purpose, but not a flood. */
-export const REACTION_COOLDOWN_MS = 150;
+/** One reaction at a time: each player waits this long before the next (about one sound's length). */
+export const REACTION_COOLDOWN_MS = 3_000;
 
 export const CHAT = {
   /** Messages a room remembers, so people who join or reconnect can catch up. */
