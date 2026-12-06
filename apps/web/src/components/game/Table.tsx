@@ -116,7 +116,10 @@ export function Table() {
               onClearSelection={() => setSelected(EMPTY)}
               onDraw={draw}
             />
-            {isMyTurn && <TurnBar />}
+            {/* Space kept even when it's not your turn, so the table doesn't jump every turn. */}
+            <div aria-hidden={!isMyTurn} className={cn("h-4", !isMyTurn && "invisible")}>
+              {isMyTurn && <TurnBar />}
+            </div>
           </div>
           {self.inRound && self.place === null && (
             <Buzzer
@@ -225,11 +228,20 @@ function Status({
   }
 
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
-      <p className={isMyTurn ? "font-display font-extrabold text-sun" : "text-sm font-semibold text-white/70"}>
+    // One fixed-height row (text up to two lines, buttons beside it), so the table above doesn't
+    // jump when it's your turn and the buttons show up.
+    <div className="flex h-10 items-center gap-x-3">
+      <p
+        className={cn(
+          "line-clamp-2 min-w-0 flex-1 leading-tight",
+          isMyTurn
+            ? "font-display text-[15px] font-extrabold text-sun sm:text-base"
+            : "text-sm font-semibold text-white/70",
+        )}
+      >
         {text}
       </p>
-      <div className="flex gap-2">{actions}</div>
+      {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
     </div>
   );
 }

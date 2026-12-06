@@ -55,10 +55,15 @@ function Seat({ player }: { player: PlayerInfo }) {
     setTimeout(() => setFlash(null), 1100);
   });
 
-  // At a big table the row scrolls: keep whoever's turn it is in view.
+  // At a big table the row scrolls: keep whoever's turn it is in view. Only the row moves
+  // (`scrollIntoView` would also pan every scrollable ancestor, shifting the whole screen).
   const seatRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (isTurn) seatRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    const seat = seatRef.current;
+    const row = seat?.parentElement;
+    if (!isTurn || !seat || !row || row.scrollWidth <= row.clientWidth) return;
+    const offset = seat.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollTo({ left: row.scrollLeft + offset - (row.clientWidth - seat.offsetWidth) / 2, behavior: "smooth" });
   }, [isTurn]);
 
   return (
