@@ -51,8 +51,11 @@ export interface TableView {
   drawnCardId: string | null;
   /** The round started on a Wild and the first player has to pick its color. */
   awaitingColor: boolean;
-  /** You face a single Wild +4 and may challenge it. */
-  canChallenge: boolean;
+  /**
+   * You face a single Wild +4 and may challenge it: was `playerId` holding a card of `color` (the
+   * color before their +4)? `color` is null only for rounds saved before it was tracked.
+   */
+  challenge: { playerId: string; color: CardColor | null } | null;
 }
 
 export interface Placement {

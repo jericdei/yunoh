@@ -56,7 +56,8 @@ export interface RoundState {
   removed: string[];
   called: string[];
   catchable: string[];
-  lastWild4: { by: string; legal: boolean } | null;
+  /** `color` is missing from saves made before it was added. */
+  lastWild4: { by: string; legal: boolean; color?: CardColor | null } | null;
 }
 
 /**
@@ -89,8 +90,11 @@ export class Round {
   readonly called = new Set<string>();
   /** Down to one card without calling: anyone can catch them until their next turn. */
   readonly catchable = new Set<string>();
-  /** The last Wild +4 played, so it can be challenged. */
-  private lastWild4: { by: string; legal: boolean } | null = null;
+  /**
+   * The last Wild +4 played, so it can be challenged: who played it, whether it was legal, and
+   * the color that was active then (the one they mustn't have been holding).
+   */
+  private lastWild4: { by: string; legal: boolean; color?: CardColor | null } | null = null;
   private readonly emit: (event: GameEvent) => void;
   private readonly random: () => number;
 
@@ -149,7 +153,7 @@ export class Round {
     for (const id of state.removed) this.removed.add(id);
     for (const id of state.called) this.called.add(id);
     for (const id of state.catchable) this.catchable.add(id);
-    this.lastWild4 = state.lastWild4;
+    this.lastWild4 = state.lastWild4 ? { color: null, ...state.lastWild4 } : null;
   }
 
   // ── Setup ───────────────────────────────────────────────────────────────
@@ -222,6 +226,12 @@ export class Round {
     return this.hands.get(id) ?? [];
   }
 
+  /** What you'd be challenging: who played the +4 you face, and the color they mustn't have held. */
+  challengeFor(id: string): { playerId: string; color: CardColor | null } | null {
+    if (!this.canChallenge(id) || !this.lastWild4) return null;
+    return { playerId: this.lastWild4.by, color: this.lastWild4.color ?? null };
+  }
+
   /** You face a lone Wild +4 (not a stack) whose player is still in, so it can be challenged. */
   canChallenge(id: string): boolean {
     const target = this.lastWild4?.by;
@@ -270,7 +280,8 @@ export class Round {
     const last = played.at(-1)!;
     if (isWild(last) && !chosen) return fail("Pick a color for your wild card.");
 
-    const legalWild4 = !hasColor(hand, this.color);
+    const colorBefore = this.color;
+    const legalWild4 = !hasColor(hand, colorBefore);
     const playedIds = new Set(cardIds);
     this.hands.set(
       id,
@@ -301,7 +312,7 @@ export class Round {
       case "draw2":
       case "wild4":
         this.pendingDraw += drawPenalty(last);
-        this.lastWild4 = last.kind === "wild4" ? { by: id, legal: legalWild4 } : null;
+        this.lastWild4 = last.kind === "wild4" ? { by: id, legal: legalWild4, color: colorBefore } : null;
         return this.beginTurn(this.nextFrom(id, 1));
       default:
         return this.beginTurn(this.nextFrom(id, 1));

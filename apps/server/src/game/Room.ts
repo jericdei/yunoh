@@ -731,7 +731,7 @@ export class Room {
         drawPile: round.drawPileCount,
         drawnCardId: isTurn ? round.drawnCardId : null,
         awaitingColor: round.awaitingColor,
-        canChallenge: round.canChallenge(player.id),
+        challenge: round.challengeFor(player.id),
       };
     }
 

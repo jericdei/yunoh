@@ -65,7 +65,8 @@ describe("dealing", () => {
   test("big tables play with two decks, so 20 players still leave a draw pile", () => {
     const seats = Array.from({ length: 20 }, (_, i) => `p${i}`);
     const round = new Round({ seats, dealerId: "p19", rules: RULES });
-    for (const id of seats) expect(round.handOf(id)).toHaveLength(HAND_SIZE);
+    // At least 7 each: a starting +2 makes the first player draw two more.
+    for (const id of seats) expect(round.handOf(id).length).toBeGreaterThanOrEqual(HAND_SIZE);
     const all = [...seats.flatMap((id) => round.handOf(id)), ...round.visibleDiscard];
     // 216 cards, 140 dealt: about 75 left after the starting card(s).
     expect(round.drawPileCount).toBeGreaterThan(60);
@@ -256,7 +257,9 @@ describe("challenging a Wild +4", () => {
     const red = num("red", 1); // p0 still held red, the active color.
     const { round, events } = setup({ hands: [[wild4, red], []] });
     round.play("p0", [wild4.id], "blue");
-    expect(round.canChallenge("p1")).toBe(true);
+    // The question: was p0 holding red, the color before the +4 (not blue, the one picked)?
+    expect(round.challengeFor("p1")).toEqual({ playerId: "p0", color: "red" });
+    expect(round.challengeFor("p0")).toBeNull();
     round.challenge("p1");
     expect(round.handOf("p0")).toHaveLength(10);
     expect(round.handOf("p1")).toHaveLength(7);
@@ -280,6 +283,7 @@ describe("challenging a Wild +4", () => {
     round.play("p0", [a.id], "blue");
     round.play("p1", [b.id], "blue");
     expect(round.canChallenge("p2")).toBe(false);
+    expect(round.challengeFor("p2")).toBeNull();
   });
 });
 

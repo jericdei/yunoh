@@ -8,6 +8,7 @@ import { useCountdown } from "@/hooks/useCountdown";
 import { cn } from "@/lib/cn";
 import { sound } from "@/lib/sound";
 import { Buzzer } from "./Buzzer";
+import { ChallengePrompt } from "./ChallengePrompt";
 import { ColorPicker } from "./ColorPicker";
 import { Hand } from "./Hand";
 import { Piles } from "./Piles";
@@ -90,6 +91,7 @@ export function Table() {
       <div className="relative grid min-h-0 flex-1 place-items-center">
         <RoundClock />
         <Piles canDraw={canDraw} onDraw={draw} />
+        <AnimatePresence>{isMyTurn && selected.size === 0 && <ChallengePrompt onTake={draw} />}</AnimatePresence>
       </div>
 
       <div className="relative z-10 space-y-1 pb-1 lg:pb-[max(env(safe-area-inset-bottom),0.25rem)]">
@@ -192,24 +194,15 @@ function Status({
         </Button>
       </>
     );
+  } else if (table.challenge) {
+    // The question and its buttons are in the `ChallengePrompt` over the piles.
+    text = `${playerName(room, table.challenge.playerId)} hit you with a Wild +4!`;
   } else if (table.pendingDraw > 0) {
     text = "Stack it, or take the hit!";
     actions = (
-      <>
-        <Button size="sm" variant="accent" onClick={onDraw}>
-          Take +{table.pendingDraw}
-        </Button>
-        {table.canChallenge && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => send({ type: "challenge" })}
-            title="If they had a card of the active color, they draw 4 instead. If not, you draw 6."
-          >
-            Challenge
-          </Button>
-        )}
-      </>
+      <Button size="sm" variant="accent" onClick={onDraw}>
+        Take +{table.pendingDraw}
+      </Button>
     );
   } else if (table.drawnCardId) {
     text = "Play the card you drew, or keep it.";
