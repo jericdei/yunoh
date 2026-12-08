@@ -1,6 +1,15 @@
 "use client";
 
-import { type Card, type CardColor, canBuzz, canPlay, isSameNumberCard, isWild, type PlayContext } from "@yunoh/shared";
+import {
+  type Card,
+  type CardColor,
+  canBuzz,
+  canPlay,
+  colorsOf,
+  isSameNumberCard,
+  isWild,
+  type PlayContext,
+} from "@yunoh/shared";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -35,12 +44,12 @@ export function Table() {
     setSelected(EMPTY);
     setWildFor(null);
     setRaised(null);
-  }, [table.turnId, hand.length, table.drawnCardId, table.pendingDraw]);
+  }, [table.turnId, hand.length, table.drawnCardId, table.pendingDraw, table.pendingColor, table.side]);
 
   const top = table.discard.at(-1)!;
   const context = useMemo<PlayContext>(
-    () => ({ top, color: table.color, pendingDraw: table.pendingDraw, rules }),
-    [top, table.color, table.pendingDraw, rules],
+    () => ({ top, color: table.color, pendingDraw: table.pendingDraw, pendingColor: table.pendingColor, rules }),
+    [top, table.color, table.pendingDraw, table.pendingColor, rules],
   );
   const playable = useMemo(() => {
     if (!isMyTurn || table.awaitingColor) return EMPTY;
@@ -162,6 +171,7 @@ export function Table() {
       <AnimatePresence>
         {(wildFor || (isMyTurn && table.awaitingColor)) && (
           <ColorPicker
+            colors={colorsOf(table.side ?? "light")}
             onPick={(color) => (wildFor ? play(wildFor, color) : send({ type: "chooseColor", color }))}
             onCancel={wildFor ? () => setWildFor(null) : undefined}
           />
@@ -196,9 +206,13 @@ function Status({
   } else if (self.place !== null) {
     text = `You finished ${placeLabel(self.place)}! 🎉 Watching the rest…`;
   } else if (!isMyTurn) {
-    text = table.pendingDraw > 0 ? `${turnName} faces +${table.pendingDraw}…` : `${turnName}'s turn`;
+    text = table.pendingColor
+      ? `${turnName} draws until they get ${table.color}…`
+      : table.pendingDraw > 0
+        ? `${turnName} faces +${table.pendingDraw}…`
+        : `${turnName}'s turn`;
   } else if (table.awaitingColor) {
-    text = "The round starts on a Wild: pick its color.";
+    text = "The top card is a Wild: pick its color.";
   } else if (selectedCount > 0) {
     text = `${selectedCount} card${selectedCount === 1 ? "" : "s"} selected`;
     actions = (
@@ -214,6 +228,13 @@ function Status({
   } else if (table.challenge) {
     // The question and its buttons are in the `ChallengePrompt` over the piles.
     text = `${playerName(room, table.challenge.playerId)} hit you with a Wild +4!`;
+  } else if (table.pendingColor) {
+    text = `Draw until you get ${table.color}!`;
+    actions = (
+      <Button size="sm" variant="accent" onClick={onDraw}>
+        Take it
+      </Button>
+    );
   } else if (table.pendingDraw > 0) {
     text = "Stack it, or take the hit!";
     actions = (

@@ -1,10 +1,10 @@
 "use client";
 
-import type { PlayerInfo } from "@yunoh/shared";
+import { type CardFace, describeCard, type PlayerInfo } from "@yunoh/shared";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { CardBack } from "@/components/cards/PlayingCard";
+import { CardBack, PlayingCard } from "@/components/cards/PlayingCard";
 import { AvatarBadge } from "@/components/ui/AvatarBadge";
 import { useCountdown } from "@/hooks/useCountdown";
 import { cn } from "@/lib/cn";
@@ -133,7 +133,7 @@ function Seat({ player }: { player: PlayerInfo }) {
       </span>
       <Score score={player.score} leading={leaders.has(player.id)} />
       {player.inRound && player.place === null ? (
-        <MiniHand count={player.cardCount} called={player.hasCalled} />
+        <MiniHand count={player.cardCount} called={player.hasCalled} backs={player.backs} />
       ) : (
         <span className="h-6 text-[11px] text-white/45">
           {player.place !== null ? `${placeLabel(player.place)} place` : "next round"}
@@ -206,11 +206,17 @@ export function DealerBadge({ className }: { className?: string }) {
   );
 }
 
-/** A tiny fan of card backs with the count on top. */
-function MiniHand({ count, called }: { count: number; called: boolean }) {
-  const shown = Math.min(count, 5);
+/**
+ * A tiny fan of card backs with the count on top. In Flip mode the backs are the other side of
+ * their cards, which everyone but them can see: hover (or long-press) for the full list.
+ */
+function MiniHand({ count, called, backs }: { count: number; called: boolean; backs: CardFace[] | null }) {
+  const shown = Math.min(count, backs ? 7 : 5);
   return (
-    <div className="relative flex h-6 items-center justify-center [--card-w:14px]">
+    <div
+      className="relative flex h-6 items-center justify-center [--card-w:14px]"
+      title={backs ? `Other side: ${backs.map(describeCard).join(", ")}` : undefined}
+    >
       {Array.from({ length: shown }, (_, i) => (
         <motion.div
           // biome-ignore lint/suspicious/noArrayIndexKey: identical backs
@@ -219,7 +225,11 @@ function MiniHand({ count, called }: { count: number; called: boolean }) {
           animate={{ scale: 1, rotate: (i - (shown - 1) / 2) * 10 }}
           className="-ml-1.5 first:ml-0"
         >
-          <CardBack className="shadow-none!" />
+          {backs?.[i] ? (
+            <PlayingCard card={backs[i]} className="shadow-none!" />
+          ) : (
+            <CardBack className="shadow-none!" />
+          )}
         </motion.div>
       ))}
       <span

@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { type Card, type CardColor, type CardKind, type GameEvent, HAND_SIZE, type HouseRules } from "@yunoh/shared";
+import {
+  type Card,
+  type CardColor,
+  type CardKind,
+  cardPoints,
+  createFlipDeck,
+  type GameEvent,
+  HAND_SIZE,
+  type HouseRules,
+} from "@yunoh/shared";
 import { Round } from "./Round";
 
 let nextId = 0;
@@ -13,7 +22,7 @@ const num = (color: CardColor, value: number) => card("number", color, value);
 const filler = (count: number, color: CardColor = "green") =>
   Array.from({ length: count }, (_, i) => num(color, (i % 9) + 1));
 
-const RULES: HouseRules = { stackDrawTwo: true, stackDrawFour: true, multiDrop: false };
+const RULES: HouseRules = { mode: "classic", stackDrawTwo: true, stackDrawFour: true, multiDrop: false };
 
 /**
  * Builds a round with exact hands. Hands shorter than 7 are padded with green cards; `first` is
@@ -258,13 +267,19 @@ describe("challenging a Wild +4", () => {
     const { round, events } = setup({ hands: [[wild4, red], []] });
     round.play("p0", [wild4.id], "blue");
     // The question: was p0 holding red, the color before the +4 (not blue, the one picked)?
-    expect(round.challengeFor("p1")).toEqual({ playerId: "p0", color: "red" });
+    expect(round.challengeFor("p1")).toEqual({ playerId: "p0", color: "red", kind: "wild4" });
     expect(round.challengeFor("p0")).toBeNull();
     round.challenge("p1");
     expect(round.handOf("p0")).toHaveLength(10);
     expect(round.handOf("p1")).toHaveLength(7);
     expect(round.current).toBe("p1");
-    expect(events).toContainEqual({ kind: "challenge", challengerId: "p1", targetId: "p0", success: true });
+    expect(events).toContainEqual({
+      kind: "challenge",
+      challengerId: "p1",
+      targetId: "p0",
+      success: true,
+      card: "wild4",
+    });
   });
 
   test("a legal +4 makes the challenger draw six", () => {
@@ -509,5 +524,109 @@ describe("timeouts and leaving", () => {
     round.remove("p1");
     expect(round.isOver).toBe(true);
     expect(round.current).toBeNull();
+  });
+});
+
+describe("flip mode", () => {
+  const FLIP = { mode: "flip" } as const;
+  /** A double-sided card: `light` up, `dark` on the back. */
+  const two = (light: Card, dark: Card): Card => ({ ...light, back: { ...frontFace(dark), dark: true } });
+  const frontFace = ({ kind, color, value }: Card) => ({ kind, color, value });
+  const dnum = (color: CardColor, value: number) => card("number", color, value);
+
+  test("a Flip turns every card over and its other side sets the color", () => {
+    const flip = two(card("flip", "red"), dnum("teal", 3));
+    const held = two(num("blue", 2), dnum("pink", 7));
+    const { round, events } = setup({ hands: [[flip], [held], []], rules: FLIP });
+    expect(round.play("p0", [flip.id]).ok).toBe(true);
+    expect(round.side).toBe("dark");
+    expect(round.top).toMatchObject({ id: flip.id, kind: "number", color: "teal", value: 3 });
+    expect(round.color).toBe("teal");
+    expect(round.handOf("p1").find((c) => c.id === held.id)).toMatchObject({ color: "pink", value: 7 });
+    expect(round.handOf("p1").find((c) => c.id === held.id)?.back).toMatchObject({ color: "blue", value: 2 });
+    expect(round.current).toBe("p1");
+    expect(events).toContainEqual({ kind: "flip", playerId: "p0", side: "dark" });
+  });
+
+  test("a Flip turning up a Wild lets the next player name a dark color", () => {
+    const flip = two(card("flip", "red"), card("wild"));
+    const { round } = setup({ hands: [[flip], [], []], rules: FLIP });
+    round.play("p0", [flip.id]);
+    expect(round.awaitingColor).toBe(true);
+    expect(round.chooseColor("p1", "red").ok).toBe(false);
+    expect(round.chooseColor("p1", "purple").ok).toBe(true);
+    expect(round.color).toBe("purple");
+  });
+
+  test("Draw One makes the next player draw one and lose their turn", () => {
+    const draw1 = card("draw1", "red");
+    const { round } = setup({ hands: [[draw1], [], []], rules: FLIP });
+    round.play("p0", [draw1.id]);
+    expect(round.pendingDraw).toBe(1);
+    round.draw("p1");
+    expect(round.handOf("p1")).toHaveLength(8);
+    expect(round.current).toBe("p2");
+  });
+
+  test("Skip Everyone gives the player another turn", () => {
+    const skipAll = card("skipAll", "red");
+    const { round, events } = setup({ hands: [[skipAll], [], []], rules: FLIP });
+    round.play("p0", [skipAll.id]);
+    expect(round.current).toBe("p0");
+    expect(events.filter((e) => e.kind === "skip")).toHaveLength(2);
+  });
+
+  test("Wild Draw Color: the next player draws until they get the color, and can't stack", () => {
+    const wildColor = card("wildColor");
+    const another = card("wildColor");
+    const draws = [dnum("pink", 1), dnum("teal", 2), dnum("orange", 3), dnum("pink", 4)];
+    const { round } = setup({ hands: [[wildColor], [another], []], draws, rules: FLIP });
+    round.side = "dark";
+    round.color = "pink";
+    expect(round.play("p0", [wildColor.id], "orange").ok).toBe(true);
+    expect(round.pendingColor).toBe(true);
+    expect(round.play("p1", [another.id], "pink").ok).toBe(false);
+    round.draw("p1");
+    expect(round.handOf("p1")).toHaveLength(10);
+    expect(round.handOf("p1").at(-1)?.color).toBe("orange");
+    expect(round.pendingColor).toBe(false);
+    expect(round.current).toBe("p2");
+  });
+
+  test("Wild +2 can be challenged: a fair one costs the challenger four", () => {
+    const wild2 = card("wild2");
+    const { round } = setup({ hands: [[wild2], [], []], rules: FLIP });
+    round.play("p0", [wild2.id], "blue");
+    expect(round.challengeFor("p1")).toEqual({ playerId: "p0", color: "red", kind: "wild2" });
+    round.challenge("p1");
+    expect(round.handOf("p1")).toHaveLength(11);
+    expect(round.current).toBe("p2");
+  });
+
+  test("Draw One stacks on Draw One, and Wild +2 on top (house rules)", () => {
+    const a = card("draw1", "red");
+    const b = card("draw1", "green");
+    const c = card("wild2");
+    const { round } = setup({ hands: [[a], [b], [c]], rules: FLIP });
+    round.play("p0", [a.id]);
+    expect(round.play("p1", [b.id]).ok).toBe(true);
+    expect(round.play("p2", [c.id], "blue").ok).toBe(true);
+    expect(round.pendingDraw).toBe(4);
+  });
+
+  test("flip scoring", () => {
+    expect(cardPoints(card("draw1", "red"))).toBe(10);
+    expect(cardPoints(card("skipAll", "teal"))).toBe(30);
+    expect(cardPoints(card("wildColor"))).toBe(60);
+    expect(cardPoints({ ...card("wild"), dark: true })).toBe(40);
+    expect(cardPoints(card("wild"))).toBe(50);
+  });
+
+  test("the flip deck has 112 double-sided cards", () => {
+    const deck = createFlipDeck(1, () => 0.5);
+    expect(deck).toHaveLength(112);
+    expect(deck.every((c) => c.back?.dark)).toBe(true);
+    expect(deck.filter((c) => c.kind === "flip")).toHaveLength(8);
+    expect(deck.filter((c) => c.back?.kind === "wildColor")).toHaveLength(4);
   });
 });

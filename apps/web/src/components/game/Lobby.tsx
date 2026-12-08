@@ -23,6 +23,17 @@ const minutes = (n: number) => (n === 0 ? "Off" : `${String(n / 60).replace(".5"
 /** These clocks are off while the game timer is on. */
 const REPLACED_BY_GAME_TIMER: NumericSetting[] = ["showdownTime", "roundTime"];
 type RuleSetting = keyof Pick<RoomSettings, "stackDrawTwo" | "stackDrawFour" | "multiDrop">;
+type Mode = RoomSettings["mode"];
+
+const MODES: { mode: Mode; label: string; description: string }[] = [
+  { mode: "classic", label: "Classic", description: "The standard deck: +2, +4, Skip, Reverse." },
+  {
+    mode: "flip",
+    label: "Flip",
+    description:
+      "Double-sided cards. A Flip card turns everything over to the dark side: +5, Skip Everyone, Wild Draw Color.",
+  },
+];
 
 const NUMERIC_SETTINGS: { key: NumericSetting; label: string; options: number[]; format?: (n: number) => string }[] = [
   { key: "rounds", label: "Rounds", options: range(LIMITS.rounds.min, LIMITS.rounds.max) },
@@ -53,15 +64,30 @@ const NUMERIC_SETTINGS: { key: NumericSetting; label: string; options: number[];
   },
 ];
 
-const RULES: { key: RuleSetting; label: string; description: string }[] = [
-  {
-    key: "stackDrawTwo",
-    label: "Stack +2s",
-    description: "Answer a +2 with a +2 and pass the pile on (never on top of a +4).",
-  },
-  { key: "stackDrawFour", label: "Stack +4s", description: "Answer a +4 (or a +2 chain) with a +4." },
-  { key: "multiDrop", label: "Drop doubles", description: "Play identical cards (same color and number) together." },
-];
+const RULES: Record<Mode, { key: RuleSetting; label: string; description: string }[]> = {
+  classic: [
+    {
+      key: "stackDrawTwo",
+      label: "Stack +2s",
+      description: "Answer a +2 with a +2 and pass the pile on (never on top of a +4).",
+    },
+    { key: "stackDrawFour", label: "Stack +4s", description: "Answer a +4 (or a +2 chain) with a +4." },
+    { key: "multiDrop", label: "Drop doubles", description: "Play identical cards (same color and number) together." },
+  ],
+  flip: [
+    {
+      key: "stackDrawTwo",
+      label: "Stack +1s and +5s",
+      description: "Answer a +1 with a +1, or a +5 with a +5, and pass the pile on.",
+    },
+    {
+      key: "stackDrawFour",
+      label: "Stack Wild +2s",
+      description: "Answer a Wild +2 (or a +1 chain) with a Wild +2. Wild Draw Color never stacks.",
+    },
+    { key: "multiDrop", label: "Drop doubles", description: "Play identical cards (same color and number) together." },
+  ],
+};
 
 export function Lobby() {
   const { room, isHost, send, self } = useRoom();
@@ -117,6 +143,28 @@ export function Lobby() {
         <Panel className="space-y-4 p-4">
           <PanelTitle>Game settings</PanelTitle>
           <fieldset disabled={!isHost} className="space-y-4">
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold tracking-wide text-white/50 uppercase">Game mode</span>
+              <div className="grid grid-cols-2 gap-2">
+                {MODES.map(({ mode, label, description }) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={settings.mode === mode}
+                    onClick={() => update({ mode })}
+                    className={cn(
+                      "rounded-2xl p-3 text-left ring-2 transition enabled:cursor-pointer disabled:cursor-default",
+                      settings.mode === mode
+                        ? "bg-sun/15 ring-sun"
+                        : "bg-white/5 ring-transparent enabled:hover:bg-white/10",
+                    )}
+                  >
+                    <span className="block font-display font-bold">{label}</span>
+                    <span className="block text-xs text-white/55">{description}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {NUMERIC_SETTINGS.map(({ key, label, options, format = String }) => {
                 // Kept as set, so turning the game timer off brings them back.
@@ -152,7 +200,7 @@ export function Lobby() {
 
             <div className="space-y-2">
               <span className="text-[11px] font-semibold tracking-wide text-white/50 uppercase">House rules</span>
-              {RULES.map(({ key, label, description }) => (
+              {RULES[settings.mode].map(({ key, label, description }) => (
                 <label
                   key={key}
                   className="flex cursor-pointer items-start gap-3 rounded-2xl bg-white/5 p-3 transition hover:bg-white/10 has-disabled:cursor-default"

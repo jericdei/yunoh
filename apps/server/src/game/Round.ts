@@ -1,20 +1,26 @@
 import {
-  CARD_COLORS,
   type Card,
   type CardColor,
+  type CardFace,
+  type CardKind,
   canBuzz,
   canPlay,
   canPlayGroup,
+  colorsOf,
   createDeck,
+  createFlipDeck,
   drawPenalty,
+  flipCard,
   type GameEvent,
   HAND_SIZE,
   type HouseRules,
   handPoints,
   hasColor,
+  isChallengeable,
   isWild,
   PLAYERS_PER_DECK,
   type PlayContext,
+  type Side,
 } from "@yunoh/shared";
 import { pickOne, shuffle } from "./random";
 
@@ -48,6 +54,9 @@ export interface RoundState {
   direction: 1 | -1;
   current: string | null;
   pendingDraw: number;
+  /** Missing from saves made before Flip mode. */
+  pendingColor?: boolean;
+  side?: Side;
   drawnCardId: string | null;
   awaitingColor: boolean;
   turnSeq: number;
@@ -56,8 +65,16 @@ export interface RoundState {
   removed: string[];
   called: string[];
   catchable: string[];
-  /** `color` is missing from saves made before it was added. */
-  lastWild4: { by: string; legal: boolean; color?: CardColor | null } | null;
+  /** `color` is missing from saves made before it was added, `kind` from those before Flip mode. */
+  lastWild4: LastWildDraw | null;
+}
+
+/** The last challengeable wild draw played: who played it, whether it was legal, and the color before it. */
+interface LastWildDraw {
+  by: string;
+  legal: boolean;
+  color?: CardColor | null;
+  kind?: CardKind;
 }
 
 /**
@@ -75,6 +92,10 @@ export class Round {
   direction: 1 | -1 = 1;
   current: string | null = null;
   pendingDraw = 0;
+  /** Facing a Wild Draw Color (Flip mode): the current player draws until they get `color`. */
+  pendingColor = false;
+  /** Which side of the Flip cards is up. Always "light" in classic games. */
+  side: Side = "light";
   /** The card the current player just drew and may still play. */
   drawnCardId: string | null = null;
   awaitingColor = false;
@@ -91,10 +112,10 @@ export class Round {
   /** Down to one card without calling: anyone can catch them until their next turn. */
   readonly catchable = new Set<string>();
   /**
-   * The last Wild +4 played, so it can be challenged: who played it, whether it was legal, and
-   * the color that was active then (the one they mustn't have been holding).
+   * The last Wild +4 (or Wild +2, Wild Draw Color) played, so it can be challenged: who played it,
+   * whether it was legal, and the color that was active then (the one they mustn't have been holding).
    */
-  private lastWild4: { by: string; legal: boolean; color?: CardColor | null } | null = null;
+  private lastWild4: LastWildDraw | null = null;
   private readonly emit: (event: GameEvent) => void;
   private readonly random: () => number;
 
@@ -110,7 +131,8 @@ export class Round {
       return;
     }
     const decks = Math.ceil(this.seats.length / PLAYERS_PER_DECK);
-    this.drawPile = options.deck ? [...options.deck] : shuffle(createDeck(decks), this.random);
+    const deck = this.rules.mode === "flip" ? createFlipDeck(decks, this.random) : createDeck(decks);
+    this.drawPile = options.deck ? [...options.deck] : shuffle(deck, this.random);
     this.deal();
   }
 
@@ -125,6 +147,8 @@ export class Round {
       direction: this.direction,
       current: this.current,
       pendingDraw: this.pendingDraw,
+      pendingColor: this.pendingColor,
+      side: this.side,
       drawnCardId: this.drawnCardId,
       awaitingColor: this.awaitingColor,
       turnSeq: this.turnSeq,
@@ -145,6 +169,8 @@ export class Round {
     this.direction = state.direction;
     this.current = state.current;
     this.pendingDraw = state.pendingDraw;
+    this.pendingColor = state.pendingColor ?? false;
+    this.side = state.side ?? "light";
     this.drawnCardId = state.drawnCardId;
     this.awaitingColor = state.awaitingColor;
     this.turnSeq = state.turnSeq;
@@ -153,7 +179,7 @@ export class Round {
     for (const id of state.removed) this.removed.add(id);
     for (const id of state.called) this.called.add(id);
     for (const id of state.catchable) this.catchable.add(id);
-    this.lastWild4 = state.lastWild4 ? { color: null, ...state.lastWild4 } : null;
+    this.lastWild4 = state.lastWild4 ? { color: null, kind: "wild4", ...state.lastWild4 } : null;
   }
 
   // ── Setup ───────────────────────────────────────────────────────────────
@@ -164,9 +190,9 @@ export class Round {
       for (const id of this.seats) this.hands.get(id)!.push(this.drawPile.pop()!);
     }
 
-    // A Wild +4 can't start the round: it goes back into the deck and another card is turned.
+    // A wild draw (or a Flip) can't start the round: it goes back into the deck and another card is turned.
     let first = this.drawPile.pop()!;
-    while (first.kind === "wild4") {
+    while (isChallengeable(first) || first.kind === "flip") {
       const at = Math.floor(this.random() * this.drawPile.length);
       this.drawPile.splice(at, 0, first);
       first = this.drawPile.pop()!;
@@ -184,8 +210,9 @@ export class Round {
         this.direction = -1;
         // The dealer goes first, to the right. With two players that's the same as a skip.
         return this.beginTurn(this.seats.length === 2 ? this.dealerId : this.nextFrom(this.dealerId, 1));
+      case "draw1":
       case "draw2":
-        this.giveCards(leftOfDealer, 2, true);
+        this.giveCards(leftOfDealer, drawPenalty(first), true);
         return this.beginTurn(this.nextFrom(leftOfDealer, 1));
       case "wild":
         this.awaitingColor = true;
@@ -209,6 +236,16 @@ export class Round {
     return this.drawPile.length;
   }
 
+  /** Flip mode: the face everyone can see on top of the draw pile. */
+  get drawPileBack(): CardFace | null {
+    return this.drawPile.at(-1)?.back ?? null;
+  }
+
+  /** The colors wilds can be given on the side in play. */
+  get colors(): readonly CardColor[] {
+    return colorsOf(this.side);
+  }
+
   /** Still holding cards and still in the room. */
   isActive(id: string): boolean {
     return this.hands.has(id) && !this.removed.has(id) && !this.finished.includes(id);
@@ -226,26 +263,28 @@ export class Round {
     return this.hands.get(id) ?? [];
   }
 
-  /** What you'd be challenging: who played the +4 you face, and the color they mustn't have held. */
-  challengeFor(id: string): { playerId: string; color: CardColor | null } | null {
+  /** What you'd be challenging: who played the wild draw you face, and the color they mustn't have held. */
+  challengeFor(id: string): { playerId: string; color: CardColor | null; kind: CardKind } | null {
     if (!this.canChallenge(id) || !this.lastWild4) return null;
-    return { playerId: this.lastWild4.by, color: this.lastWild4.color ?? null };
+    return { playerId: this.lastWild4.by, color: this.lastWild4.color ?? null, kind: this.top.kind };
   }
 
-  /** You face a lone Wild +4 (not a stack) whose player is still in, so it can be challenged. */
+  /** You face a lone wild draw (not a stack) whose player is still in, so it can be challenged. */
   canChallenge(id: string): boolean {
     const target = this.lastWild4?.by;
-    return (
-      this.current === id &&
-      this.top.kind === "wild4" &&
-      this.pendingDraw === 4 &&
-      target !== undefined &&
-      this.isActive(target)
-    );
+    const top = this.top;
+    const lone = top.kind === "wildColor" ? this.pendingColor : this.pendingDraw === drawPenalty(top);
+    return this.current === id && isChallengeable(top) && lone && target !== undefined && this.isActive(target);
   }
 
   private context(): PlayContext {
-    return { top: this.top, color: this.color, pendingDraw: this.pendingDraw, rules: this.rules };
+    return {
+      top: this.top,
+      color: this.color,
+      pendingDraw: this.pendingDraw,
+      pendingColor: this.pendingColor,
+      rules: this.rules,
+    };
   }
 
   /** The next active player `steps` turns away from `from` (which may itself be out already). */
@@ -279,6 +318,7 @@ export class Round {
     if (!canPlayGroup(played, this.context())) return fail("That card can't be played now.");
     const last = played.at(-1)!;
     if (isWild(last) && !chosen) return fail("Pick a color for your wild card.");
+    if (isWild(last) && !this.colors.includes(chosen!)) return fail("That color isn't on this side.");
 
     const colorBefore = this.color;
     const legalWild4 = !hasColor(hand, colorBefore);
@@ -291,6 +331,8 @@ export class Round {
     this.color = isWild(last) ? chosen! : last.color;
     this.drawnCardId = null;
     this.emit({ kind: "play", playerId: id, cards: played, color: this.color });
+    // Before scoring, so someone going out on a Flip scores the other side.
+    if (last.kind === "flip") this.flipAll(id);
 
     this.afterHandShrinks(id);
     if (this.isOver) return this.endIfOver();
@@ -301,6 +343,11 @@ export class Round {
         this.emit({ kind: "skip", playerId: skipped });
         return this.beginTurn(this.nextFrom(id, 2));
       }
+      case "skipAll": {
+        for (const other of this.activeIds) if (other !== id) this.emit({ kind: "skip", playerId: other });
+        // Their turn again (unless that was their last card).
+        return this.beginTurn(this.isActive(id) ? id : this.nextFrom(id, 1));
+      }
       case "reverse":
         this.direction = this.direction === 1 ? -1 : 1;
         // Two players left: reversing hands the turn straight back, like a skip.
@@ -309,10 +356,17 @@ export class Round {
           return this.beginTurn(id);
         }
         return this.beginTurn(this.nextFrom(id, 1));
+      case "draw1":
       case "draw2":
+      case "draw5":
+      case "wild2":
       case "wild4":
         this.pendingDraw += drawPenalty(last);
-        this.lastWild4 = last.kind === "wild4" ? { by: id, legal: legalWild4, color: colorBefore } : null;
+        this.lastWild4 = isWild(last) ? { by: id, legal: legalWild4, color: colorBefore, kind: last.kind } : null;
+        return this.beginTurn(this.nextFrom(id, 1));
+      case "wildColor":
+        this.pendingColor = true;
+        this.lastWild4 = { by: id, legal: legalWild4, color: colorBefore, kind: last.kind };
         return this.beginTurn(this.nextFrom(id, 1));
       default:
         return this.beginTurn(this.nextFrom(id, 1));
@@ -325,6 +379,12 @@ export class Round {
     if (this.awaitingColor) return fail("Pick a color first.");
     if (this.drawnCardId) return fail("You already drew a card.");
 
+    if (this.pendingColor) {
+      this.giveUntilColor(id, this.color);
+      this.pendingColor = false;
+      this.lastWild4 = null;
+      return this.beginTurn(this.nextFrom(id, 1));
+    }
     if (this.pendingDraw > 0) {
       this.giveCards(id, this.pendingDraw, true);
       this.pendingDraw = 0;
@@ -349,9 +409,10 @@ export class Round {
     return this.beginTurn(this.nextFrom(id, 1));
   }
 
-  /** The round started on a Wild: the first player names its color, then plays as normal. */
+  /** The top card is an unnamed Wild (round start, or a Flip): the player names its color, then plays as normal. */
   chooseColor(id: string, color: CardColor): ActionResult {
     if (this.current !== id || !this.awaitingColor) return fail("There's no color to pick.");
+    if (!this.colors.includes(color)) return fail("That color isn't on this side.");
     this.awaitingColor = false;
     this.color = color;
     this.emit({ kind: "color", playerId: id, color });
@@ -386,20 +447,30 @@ export class Round {
   }
 
   /**
-   * Challenge a Wild +4. If its player still had a card of the active color, they draw the 4
-   * instead and the challenger plays on. Otherwise the challenger draws 6 and loses the turn.
+   * Challenge a wild draw. If its player still had a card of the active color, they take the
+   * penalty instead and the challenger plays on. Otherwise the challenger takes it plus 2 and
+   * loses the turn (Wild +4: 6 cards; Wild +2: 4; Wild Draw Color: until the color, then 2 more).
    */
   challenge(id: string): ActionResult {
     if (!this.canChallenge(id) || !this.lastWild4) return fail("There's nothing to challenge.");
     const { by, legal } = this.lastWild4;
+    const top = this.top;
+    const untilColor = top.kind === "wildColor";
     this.lastWild4 = null;
     this.pendingDraw = 0;
-    this.emit({ kind: "challenge", challengerId: id, targetId: by, success: !legal });
+    this.pendingColor = false;
+    this.emit({ kind: "challenge", challengerId: id, targetId: by, success: !legal, card: top.kind });
     if (!legal) {
-      this.giveCards(by, 4, true);
+      if (untilColor) this.giveUntilColor(by, this.color);
+      else this.giveCards(by, drawPenalty(top), true);
       return this.beginTurn(id);
     }
-    this.giveCards(id, 6, true);
+    if (untilColor) {
+      this.giveUntilColor(id, this.color);
+      this.giveCards(id, 2, true);
+    } else {
+      this.giveCards(id, drawPenalty(top) + 2, true);
+    }
     return this.beginTurn(this.nextFrom(id, 1));
   }
 
@@ -407,7 +478,7 @@ export class Round {
   autoMove(id: string): void {
     if (this.current !== id) return;
     this.emit({ kind: "timeout", playerId: id });
-    if (this.awaitingColor) this.chooseColor(id, pickOne(CARD_COLORS, this.random));
+    if (this.awaitingColor) this.chooseColor(id, pickOne(this.colors, this.random));
     if (this.drawnCardId) {
       this.pass(id);
       return;
@@ -457,7 +528,7 @@ export class Round {
       // Their turn ends with them: like a player leaving, any pending +2/+4 passes on.
       this.drawnCardId = null;
       this.awaitingColor = false;
-      this.color ??= pickOne(CARD_COLORS, this.random);
+      this.color ??= pickOne(this.colors, this.random);
       this.beginTurn(this.nextFrom(winnerId, 1));
     }
     return winnerId;
@@ -481,7 +552,7 @@ export class Round {
     if (wasCurrent) {
       this.drawnCardId = null;
       this.awaitingColor = false;
-      this.color ??= pickOne(CARD_COLORS, this.random);
+      this.color ??= pickOne(this.colors, this.random);
       this.beginTurn(this.nextFrom(id, 1));
     }
   }
@@ -521,11 +592,42 @@ export class Round {
     this.current = null;
     this.drawnCardId = null;
     this.pendingDraw = 0;
+    this.pendingColor = false;
+    this.awaitingColor = false;
     return ok;
   }
 
-  /** Deals `count` cards from the draw pile, reshuffling the discards when it runs out. */
-  private giveCards(id: string, count: number, penalty: boolean): Card[] {
+  /**
+   * A Flip: every card turns over, in hands and in both piles. The Flip card's other side is now
+   * on top; its effect doesn't apply, but its color does. If it's a Wild, the next player names
+   * the color.
+   */
+  private flipAll(by: string): void {
+    this.side = this.side === "light" ? "dark" : "light";
+    for (const [id, hand] of this.hands) this.hands.set(id, hand.map(flipCard));
+    // The draw pile is turned over as a whole, so its bottom card is now on top.
+    this.drawPile = this.drawPile.map(flipCard).reverse();
+    this.discard.splice(0, this.discard.length, ...this.discard.map(flipCard));
+    this.color = this.top.color;
+    this.awaitingColor = this.color === null;
+    this.lastWild4 = null;
+    this.emit({ kind: "flip", playerId: by, side: this.side });
+  }
+
+  /** Wild Draw Color: draw until a card of `color` comes up (that one included). */
+  private giveUntilColor(id: string, color: CardColor | null): void {
+    if (!color) {
+      this.giveCards(id, 1, true);
+      return;
+    }
+    this.giveCards(id, Number.POSITIVE_INFINITY, true, color);
+  }
+
+  /**
+   * Deals `count` cards from the draw pile, reshuffling the discards when it runs out. With
+   * `until`, stops early once a card of that color is dealt.
+   */
+  private giveCards(id: string, count: number, penalty: boolean, until?: CardColor): Card[] {
     const hand = this.hands.get(id);
     if (!hand) return [];
     const given: Card[] = [];
@@ -535,6 +637,7 @@ export class Round {
       if (!card) break;
       hand.push(card);
       given.push(card);
+      if (until && card.color === until) break;
     }
     if (given.length > 0) {
       this.emit({ kind: "draw", playerId: id, count: given.length, penalty });

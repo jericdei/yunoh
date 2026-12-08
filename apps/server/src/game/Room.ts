@@ -6,6 +6,7 @@ import {
   CLOSE_CODE_REPLACED,
   type ClientMessage,
   DEFAULT_SETTINGS,
+  frontOf,
   type GameEvent,
   handPoints,
   MIN_PLAYERS_TO_START,
@@ -709,20 +710,28 @@ export class Room {
       place: this.phase === "lobby" ? null : placeOf(p.id),
       hasCalled: round?.called.has(p.id) ?? false,
       isCatchable: round?.catchable.has(p.id) ?? false,
+      // Flip mode: you see the other side of everyone's cards but your own.
+      backs:
+        round && this.settings.mode === "flip" && p.id !== player.id
+          ? round.handOf(p.id).flatMap((card) => (card.back ? [card.back] : []))
+          : null,
     }));
 
     let table: TableView | null = null;
     if (round) {
       const isTurn = round.current === player.id;
       table = {
-        hand: round.handOf(player.id),
-        discard: round.visibleDiscard,
+        hand: round.handOf(player.id).map(frontOf),
+        discard: round.visibleDiscard.map(frontOf),
         color: round.color,
         direction: round.direction,
         turnId: round.current,
         dealerId: round.dealerId,
         pendingDraw: round.pendingDraw,
+        pendingColor: round.pendingColor,
         drawPile: round.drawPileCount,
+        side: this.settings.mode === "flip" ? round.side : null,
+        drawPileBack: round.drawPileBack,
         drawnCardId: isTurn ? round.drawnCardId : null,
         awaitingColor: round.awaitingColor,
         challenge: round.challengeFor(player.id),

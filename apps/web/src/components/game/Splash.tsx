@@ -1,5 +1,6 @@
 "use client";
 
+import type { GameEvent } from "@yunoh/shared";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { COLOR_HEX } from "@/components/cards/PlayingCard";
@@ -10,7 +11,7 @@ interface SplashContent {
   id: number;
   title: string;
   subtitle: string;
-  style: "call" | "caught" | "finish" | "challenge" | "color";
+  style: "call" | "caught" | "finish" | "challenge" | "color" | "flip";
   color?: string;
 }
 
@@ -59,12 +60,20 @@ export function Splash() {
         return show(
           {
             title: event.success ? "BUSTED!" : "NICE TRY!",
-            subtitle: event.success
-              ? `${name(event.targetId)} bluffed the +4 and draws 4`
-              : `The +4 was fair: ${name(event.challengerId)} draws 6`,
+            subtitle: challengeOutcome(event, name),
             style: "challenge",
           },
           2000,
+        );
+      case "flip":
+        return show(
+          {
+            title: "FLIP!",
+            subtitle: `${name(event.playerId)} turned everything to the ${event.side} side`,
+            style: "flip",
+            color: event.side === "dark" ? "#ad7bff" : "#ffe266",
+          },
+          1600,
         );
       case "color":
         return show({
@@ -108,4 +117,18 @@ export function Splash() {
       </AnimatePresence>
     </div>
   );
+}
+
+function challengeOutcome(event: Extract<GameEvent, { kind: "challenge" }>, name: (id: string) => string): string {
+  const card = event.card ?? "wild4";
+  const label = card === "wild2" ? "Wild +2" : card === "wildColor" ? "Wild Draw Color" : "+4";
+  if (card === "wildColor") {
+    return event.success
+      ? `${name(event.targetId)} bluffed the ${label} and draws until the color`
+      : `The ${label} was fair: ${name(event.challengerId)} draws until the color, plus 2`;
+  }
+  const penalty = card === "wild2" ? 2 : 4;
+  return event.success
+    ? `${name(event.targetId)} bluffed the ${label} and draws ${penalty}`
+    : `The ${label} was fair: ${name(event.challengerId)} draws ${penalty + 2}`;
 }

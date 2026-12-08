@@ -3,23 +3,59 @@
  * enforces them; clients use the same helpers to highlight which cards can be played.
  */
 
+/** The classic deck's colors, which are also the light side's in Flip mode. */
 export const CARD_COLORS = ["red", "yellow", "green", "blue"] as const;
-export type CardColor = (typeof CARD_COLORS)[number];
+/** The dark side's colors (Flip mode). */
+export const DARK_COLORS = ["pink", "teal", "orange", "purple"] as const;
+export const ALL_COLORS = [...CARD_COLORS, ...DARK_COLORS] as const;
+export type CardColor = (typeof ALL_COLORS)[number];
 
-export type CardKind = "number" | "skip" | "reverse" | "draw2" | "wild" | "wild4";
+export type GameMode = "classic" | "flip";
+/** Which side of the double-sided Flip cards is in play. Classic games are always on "light". */
+export type Side = "light" | "dark";
 
-export interface Card {
-  /** Unique within a deck, so a card can be followed as it moves between piles. */
-  id: string;
+export const colorsOf = (side: Side): readonly CardColor[] => (side === "dark" ? DARK_COLORS : CARD_COLORS);
+
+export type CardKind =
+  | "number"
+  | "skip"
+  | "reverse"
+  | "draw2"
+  | "wild"
+  | "wild4"
+  // Flip mode, light side
+  | "draw1"
+  | "flip"
+  | "wild2"
+  // Flip mode, dark side
+  | "draw5"
+  | "skipAll"
+  | "wildColor";
+
+/** What one side of a card shows. */
+export interface CardFace {
   kind: CardKind;
   /** `null` for wild cards: their color is chosen when they're played. */
   color: CardColor | null;
   /** 0–9 for number cards, `null` otherwise. */
   value: number | null;
+  /** A dark-side face (Flip mode). */
+  dark?: boolean;
+}
+
+export interface Card extends CardFace {
+  /** Unique within a deck, so a card can be followed as it moves between piles. */
+  id: string;
+  /**
+   * Flip mode: the other side of the card. Only the server and the players who can see that side
+   * (everyone but the holder) get it.
+   */
+  back?: CardFace;
 }
 
 /** The rule toggles a host can change. */
 export interface HouseRules {
+  mode: GameMode;
   /** +2 can be answered with another +2 (never on top of a +4). */
   stackDrawTwo: boolean;
   /** +4 can be answered with another +4 (and can top a +2 chain). */
@@ -35,6 +71,8 @@ export interface PlayContext {
   color: CardColor | null;
   /** Cards the current player has to draw unless they stack. */
   pendingDraw: number;
+  /** Facing a Wild Draw Color: draw until you get the active color (no stacking). */
+  pendingColor: boolean;
   rules: HouseRules;
 }
 
@@ -68,19 +106,113 @@ function addDeck(add: (kind: CardKind, color: CardColor | null, value?: number |
   }
 }
 
-export const isWild = (card: Card): boolean => card.kind === "wild" || card.kind === "wild4";
-
-/** Cards the next player has to draw because of this card. */
-export function drawPenalty(card: Card): number {
-  if (card.kind === "draw2") return 2;
-  if (card.kind === "wild4") return 4;
-  return 0;
+/**
+ * The Flip deck: 112 double-sided cards. Light side: per color two of 1–9, two Draw One, two
+ * Reverse, two Skip and two Flip; 4 Wilds and 4 Wild Draw Two. Dark side: per color two of 1–9,
+ * two Draw Five, two Reverse, two Skip Everyone and two Flip; 4 Wilds and 4 Wild Draw Color.
+ * Which dark face is on the back of which light face is shuffled too.
+ */
+export function createFlipDeck(decks = 1, random: () => number = Math.random): Card[] {
+  const cards: Card[] = [];
+  let n = 0;
+  for (let deck = 0; deck < decks; deck++) {
+    const light = flipSide(CARD_COLORS, ["draw1", "reverse", "skip", "flip"], "wild2", false);
+    const dark = flipSide(DARK_COLORS, ["draw5", "reverse", "skipAll", "flip"], "wildColor", true);
+    for (let i = dark.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [dark[i], dark[j]] = [dark[j]!, dark[i]!];
+    }
+    for (const [i, face] of light.entries()) cards.push({ id: `c${n++}`, ...face, back: dark[i]! });
+  }
+  return cards;
 }
 
-/** Standard scoring: face value for numbers, 20 for actions, 50 for wilds. */
+function flipSide(colors: readonly CardColor[], actions: CardKind[], wildDraw: CardKind, dark: boolean): CardFace[] {
+  const faces: CardFace[] = [];
+  const add = (kind: CardKind, color: CardColor | null, value: number | null = null) =>
+    faces.push(dark ? { kind, color, value, dark } : { kind, color, value });
+  for (const color of colors) {
+    for (let copy = 0; copy < 2; copy++) {
+      for (let value = 1; value <= 9; value++) add("number", color, value);
+      for (const kind of actions) add(kind, color);
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    add("wild", null);
+    add(wildDraw, null);
+  }
+  return faces;
+}
+
+/** The same card turned over (Flip mode). Classic cards have no back and stay as they are. */
+export function flipCard(card: Card): Card {
+  if (!card.back) return card;
+  const { id, back, ...face } = card;
+  return { id, ...back, back: face };
+}
+
+/** The card without its back: what its holder sees. */
+export function frontOf(card: Card): Card {
+  if (!card.back) return card;
+  const { back: _back, ...front } = card;
+  return front;
+}
+
+export const isWild = (card: CardFace): boolean =>
+  card.kind === "wild" || card.kind === "wild4" || card.kind === "wild2" || card.kind === "wildColor";
+
+/** +1, +2, +5: draw cards with a color. They stack on each other (house rule). */
+export const isColorDraw = (card: CardFace): boolean =>
+  card.kind === "draw1" || card.kind === "draw2" || card.kind === "draw5";
+
+/** Wild +4 and Wild +2: they stack on each other and on color draws (house rule). */
+export const isWildDraw = (card: CardFace): boolean => card.kind === "wild4" || card.kind === "wild2";
+
+/**
+ * Wild draws that are only "legal" without a card of the active color, so they can be
+ * challenged: Wild +4, Wild +2 and Wild Draw Color.
+ */
+export const isChallengeable = (card: CardFace): boolean => isWildDraw(card) || card.kind === "wildColor";
+
+/** Cards the next player has to draw because of this card (Wild Draw Color: see `pendingColor`). */
+export function drawPenalty(card: CardFace): number {
+  switch (card.kind) {
+    case "draw1":
+      return 1;
+    case "draw2":
+    case "wild2":
+      return 2;
+    case "wild4":
+      return 4;
+    case "draw5":
+      return 5;
+    default:
+      return 0;
+  }
+}
+
+/**
+ * Scoring: face value for numbers. Classic: 20 for actions, 50 for wilds. Flip: Draw One 10,
+ * Draw Five/Skip/Reverse/Flip 20, Skip Everyone 30, Wild 40, Wild Draw Two 50, Wild Draw Color 60.
+ */
 export function cardPoints(card: Card): number {
-  if (card.kind === "number") return card.value ?? 0;
-  return isWild(card) ? 50 : 20;
+  switch (card.kind) {
+    case "number":
+      return card.value ?? 0;
+    case "draw1":
+      return 10;
+    case "skipAll":
+      return 30;
+    case "wild":
+      return card.back || card.dark ? 40 : 50;
+    case "wild2":
+    case "wild4":
+      return 50;
+    case "wildColor":
+      return 60;
+    default:
+      return 20;
+  }
 }
 
 export function handPoints(hand: readonly Card[]): number {
@@ -88,13 +220,15 @@ export function handPoints(hand: readonly Card[]): number {
 }
 
 /** Can `card` go on the pile right now? */
-export function canPlay(card: Card, { top, color, pendingDraw, rules }: PlayContext): boolean {
+export function canPlay(card: Card, { top, color, pendingDraw, pendingColor, rules }: PlayContext): boolean {
+  // A Wild Draw Color can't be stacked: challenge it or draw.
+  if (pendingColor) return false;
   if (pendingDraw > 0) {
     // Facing a draw penalty: the only way out is stacking (when the house rules allow it).
-    if (top.kind === "draw2") {
-      return (card.kind === "draw2" && rules.stackDrawTwo) || (card.kind === "wild4" && rules.stackDrawFour);
+    if (isColorDraw(top)) {
+      return (card.kind === top.kind && rules.stackDrawTwo) || (isWildDraw(card) && rules.stackDrawFour);
     }
-    if (top.kind === "wild4") return card.kind === "wild4" && rules.stackDrawFour;
+    if (isWildDraw(top)) return isWildDraw(card) && rules.stackDrawFour;
     return false;
   }
   if (isWild(card)) return true;
@@ -139,18 +273,31 @@ export function canBuzz(hand: readonly Card[], context: PlayContext, drawnCardId
   return false;
 }
 
-const KIND_ORDER: Record<CardKind, number> = { number: 0, skip: 1, reverse: 2, draw2: 3, wild: 4, wild4: 5 };
+const KIND_ORDER: Record<CardKind, number> = {
+  number: 0,
+  skip: 1,
+  skipAll: 2,
+  reverse: 3,
+  flip: 4,
+  draw1: 5,
+  draw2: 6,
+  draw5: 7,
+  wild: 8,
+  wild2: 9,
+  wild4: 10,
+  wildColor: 11,
+};
 
 /** Hand order: by color, then numbers ascending, then actions; wilds last. */
 export function compareCards(a: Card, b: Card): number {
-  const colorA = a.color ? CARD_COLORS.indexOf(a.color) : CARD_COLORS.length;
-  const colorB = b.color ? CARD_COLORS.indexOf(b.color) : CARD_COLORS.length;
+  const colorA = a.color ? ALL_COLORS.indexOf(a.color) : ALL_COLORS.length;
+  const colorB = b.color ? ALL_COLORS.indexOf(b.color) : ALL_COLORS.length;
   if (colorA !== colorB) return colorA - colorB;
   if (a.kind !== b.kind) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
   return (a.value ?? 0) - (b.value ?? 0);
 }
 
-export function describeCard(card: Card): string {
+export function describeCard(card: CardFace): string {
   const color = card.color ? `${card.color[0]!.toUpperCase()}${card.color.slice(1)} ` : "";
   switch (card.kind) {
     case "number":
@@ -165,5 +312,17 @@ export function describeCard(card: Card): string {
       return "Wild";
     case "wild4":
       return "Wild +4";
+    case "draw1":
+      return `${color}+1`;
+    case "draw5":
+      return `${color}+5`;
+    case "flip":
+      return `${color}Flip`;
+    case "skipAll":
+      return `${color}Skip Everyone`;
+    case "wild2":
+      return "Wild +2";
+    case "wildColor":
+      return "Wild Draw Color";
   }
 }

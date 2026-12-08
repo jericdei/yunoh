@@ -1,11 +1,19 @@
 "use client";
 
-import { CARD_COLORS, type CardColor } from "@yunoh/shared";
+import type { CardColor } from "@yunoh/shared";
 import { motion } from "motion/react";
 import { COLOR_HEX } from "@/components/cards/PlayingCard";
 
-/** Four big wedges to pick the color of a wild card. */
-export function ColorPicker({ onPick, onCancel }: { onPick: (color: CardColor) => void; onCancel?: () => void }) {
+/** Four big wedges to pick the color of a wild card (the colors of the side in play). */
+export function ColorPicker({
+  colors,
+  onPick,
+  onCancel,
+}: {
+  colors: readonly CardColor[];
+  onPick: (color: CardColor) => void;
+  onCancel?: () => void;
+}) {
   return (
     <motion.div
       className="fixed inset-0 z-40 grid place-items-center bg-felt-950/70 p-6 backdrop-blur-sm"
@@ -24,7 +32,7 @@ export function ColorPicker({ onPick, onCancel }: { onPick: (color: CardColor) =
       >
         <p className="font-display text-2xl font-extrabold">Pick a color</p>
         <div className="grid size-64 grid-cols-2 gap-2 overflow-hidden rounded-full p-2 ring-8 ring-white sm:size-72">
-          {CARD_COLORS.map((color, i) => (
+          {colors.map((color, i) => (
             <motion.button
               key={color}
               type="button"

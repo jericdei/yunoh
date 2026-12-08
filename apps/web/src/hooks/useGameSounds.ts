@@ -34,6 +34,7 @@ function soundFor(event: GameEvent, selfId: string | undefined): Sfx | null {
   switch (event.kind) {
     case "deal":
     case "shuffle":
+    case "flip":
       return "shuffle";
     case "play":
       return "card";

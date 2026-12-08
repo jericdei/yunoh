@@ -1,6 +1,6 @@
 "use client";
 
-import type { Card, CardColor } from "@yunoh/shared";
+import type { Card, CardColor, CardFace } from "@yunoh/shared";
 import { AnimatePresence, motion, useAnimate } from "motion/react";
 import { useLayoutEffect } from "react";
 import { CardBack, COLOR_HEX, PlayingCard } from "@/components/cards/PlayingCard";
@@ -18,7 +18,13 @@ export function Piles({ onDraw, canDraw }: { onDraw: () => void; canDraw: boolea
     <div className="relative grid place-items-center [--card-w:clamp(68px,min(21vw,14dvh),124px)]">
       <DirectionRing direction={table.direction} color={color} />
       <div className="relative flex items-center gap-[calc(var(--card-w)*0.35)]">
-        <DrawPile count={table.drawPile} pending={table.pendingDraw} canDraw={canDraw} onDraw={onDraw} />
+        <DrawPile
+          count={table.drawPile}
+          pending={table.pendingColor ? "+?" : table.pendingDraw > 0 ? `+${table.pendingDraw}` : null}
+          back={table.drawPileBack}
+          canDraw={canDraw}
+          onDraw={onDraw}
+        />
         <DiscardPile cards={table.discard} color={table.color} />
       </div>
     </div>
@@ -53,11 +59,15 @@ function DirectionRing({ direction, color }: { direction: 1 | -1; color: string 
 function DrawPile({
   count,
   pending,
+  back,
   canDraw,
   onDraw,
 }: {
   count: number;
-  pending: number;
+  /** The penalty waiting for the current player ("+2", or "+?" for a Wild Draw Color). */
+  pending: string | null;
+  /** Flip mode: the other side of the top card, which faces up on the pile. */
+  back: CardFace | null;
   canDraw: boolean;
   onDraw: () => void;
 }) {
@@ -68,7 +78,7 @@ function DrawPile({
       ref={anchorRef("deck")}
       onClick={onDraw}
       disabled={!canDraw}
-      aria-label={pending > 0 ? `Take ${pending} cards` : "Draw a card"}
+      aria-label={pending ? `Take the ${pending} penalty` : "Draw a card"}
       className={cn("group relative transition", canDraw ? "cursor-pointer" : "cursor-default")}
     >
       {Array.from({ length: layers }, (_, i) => (
@@ -84,13 +94,13 @@ function DrawPile({
         transition={canDraw ? { repeat: Number.POSITIVE_INFINITY, duration: 1.4, ease: "easeInOut" } : undefined}
         className={cn("relative rounded-[calc(var(--card-w)/10)]", canDraw && "ring-4 ring-sun/80")}
       >
-        <CardBack />
+        {back ? <PlayingCard card={back} /> : <CardBack />}
       </motion.div>
       <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-felt-900 px-2 py-0.5 text-[11px] font-bold text-white/70 ring-1 ring-white/10">
         {count}
       </span>
       <AnimatePresence>
-        {pending > 0 && (
+        {pending && (
           <motion.span
             key={pending}
             initial={{ scale: 0, rotate: -30 }}
@@ -98,7 +108,7 @@ function DrawPile({
             exit={{ scale: 0 }}
             className="absolute -top-3 -right-3 grid size-12 place-items-center rounded-full bg-coral font-display text-xl font-extrabold text-white shadow-lg ring-4 ring-felt-950"
           >
-            +{pending}
+            {pending}
           </motion.span>
         )}
       </AnimatePresence>

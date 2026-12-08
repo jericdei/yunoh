@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CARD_COLORS } from "./cards";
+import { ALL_COLORS } from "./cards";
 import { AVATAR_COLORS, LIMITS, REACTIONS } from "./constants";
 import { isSingleEmoji } from "./emoji";
 
@@ -13,9 +13,11 @@ export const avatarSchema = z.object({
 
 export const playerNameSchema = z.string().trim().min(1).max(LIMITS.nameLength);
 
-export const cardColorSchema = z.enum(CARD_COLORS);
+export const cardColorSchema = z.enum(ALL_COLORS);
 
 export const roomSettingsSchema = z.object({
+  /** "flip": the double-sided deck with a light and a dark side. */
+  mode: z.enum(["classic", "flip"]),
   rounds: intInRange(LIMITS.rounds),
   turnTime: intInRange(LIMITS.turnTime),
   maxPlayers: intInRange(LIMITS.maxPlayers),
@@ -31,6 +33,7 @@ export const roomSettingsSchema = z.object({
 });
 
 export const DEFAULT_SETTINGS: z.infer<typeof roomSettingsSchema> = {
+  mode: "classic",
   rounds: 3,
   turnTime: 30,
   maxPlayers: 8,
@@ -73,7 +76,7 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("draw") }),
   /** Keep the card you just drew and end your turn. */
   z.object({ type: z.literal("pass") }),
-  /** Pick the color when the round starts on a Wild. */
+  /** Pick the color when the top card is a Wild nobody picked for (round start, or after a Flip). */
   z.object({ type: z.literal("chooseColor"), color: cardColorSchema }),
   /** Press the buzzer: you're down to your last card. */
   z.object({ type: z.literal("call") }),

@@ -42,6 +42,11 @@ export function HowToPlay() {
         Scoring: numbers count their face value, Skip/Reverse/+2 count 20, wilds count 50. Scores add up over the
         rounds; 👑 marks who's leading.
         <br />
+        Flip mode: every card has a light and a dark side, and you can see the other side of everyone else's cards and
+        of the draw pile. A Flip card turns everything over. Light side: +1, Wild +2. Dark side: +5, Skip Everyone (you
+        go again), Wild Draw Color (draw until you get the color). Flip scoring: +1 10, Skip Everyone 30, wilds 40, Wild
+        +2 50, Wild Draw Color 60.
+        <br />
         The <span className="rounded-full bg-white px-1 font-extrabold text-felt-950">D</span> marks the dealer: the
         player to their left starts the round, and the deal moves one seat to the left every round.
       </p>

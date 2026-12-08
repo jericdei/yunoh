@@ -1,4 +1,4 @@
-import type { Card, CardColor } from "@yunoh/shared";
+import type { CardColor, CardFace } from "@yunoh/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
@@ -12,29 +12,39 @@ export const FACE_COLORS: Record<CardColor | "wild", { base: string; light: stri
   yellow: { base: "#f6c21b", light: "#ffe266", deep: "#a26d00" },
   green: { base: "#27a74a", light: "#5fd67b", deep: "#11612a" },
   blue: { base: "#1e78dc", light: "#58a9ff", deep: "#0d3f86" },
+  // The dark side (Flip mode).
+  pink: { base: "#e8338f", light: "#ff74b8", deep: "#7d0f48" },
+  teal: { base: "#10a99a", light: "#4fe0cf", deep: "#06564e" },
+  orange: { base: "#f2711c", light: "#ffa25c", deep: "#8a3504" },
+  purple: { base: "#7d3fd8", light: "#ad7bff", deep: "#3c147a" },
   wild: { base: "#1a1824", light: "#3a3550", deep: "#000000" },
 };
 
-export const COLOR_HEX: Record<CardColor, string> = {
-  red: FACE_COLORS.red.base,
-  yellow: FACE_COLORS.yellow.base,
-  green: FACE_COLORS.green.base,
-  blue: FACE_COLORS.blue.base,
-};
+export const COLOR_HEX = Object.fromEntries(
+  Object.entries(FACE_COLORS).map(([color, face]) => [color, face.base]),
+) as Record<CardColor, string>;
 
-const WILD_CONIC = `conic-gradient(from -45deg, ${COLOR_HEX.red} 0 25%, ${COLOR_HEX.blue} 0 50%, ${COLOR_HEX.yellow} 0 75%, ${COLOR_HEX.green} 0)`;
+const conic = (colors: [CardColor, CardColor, CardColor, CardColor]) =>
+  `conic-gradient(from -45deg, ${COLOR_HEX[colors[0]]} 0 25%, ${COLOR_HEX[colors[1]]} 0 50%, ${COLOR_HEX[colors[2]]} 0 75%, ${COLOR_HEX[colors[3]]} 0)`;
+const WILD_CONIC = conic(["red", "blue", "yellow", "green"]);
+const DARK_WILD_CONIC = conic(["pink", "purple", "orange", "teal"]);
+/** The frame and medallion of dark-side cards. */
+const DARK_INK = "#16121e";
 
 interface CardShellProps {
   className?: string;
   style?: CSSProperties;
+  /** Dark-side cards (Flip mode) have a black frame. */
+  dark?: boolean;
   children: ReactNode;
 }
 
-function CardShell({ className, style, children }: CardShellProps) {
+function CardShell({ className, style, dark, children }: CardShellProps) {
   return (
     <div
       className={cn(
-        "relative h-[calc(var(--card-w)*1.5)] w-(--card-w) shrink-0 rounded-[0.95em] bg-white p-[0.42em] text-[calc(var(--card-w)/10)] shadow-[0_0.25em_0.6em_rgba(0,0,0,0.35)] select-none",
+        "relative h-[calc(var(--card-w)*1.5)] w-(--card-w) shrink-0 rounded-[0.95em] p-[0.42em] text-[calc(var(--card-w)/10)] shadow-[0_0.25em_0.6em_rgba(0,0,0,0.35)] select-none",
+        dark ? "bg-[#16121e] ring-1 ring-white/25 ring-inset" : "bg-white",
         className,
       )}
       style={style}
@@ -44,12 +54,17 @@ function CardShell({ className, style, children }: CardShellProps) {
   );
 }
 
-export function PlayingCard({ card, className, style }: { card: Card; className?: string; style?: CSSProperties }) {
+export function PlayingCard({ card, className, style }: { card: CardFace; className?: string; style?: CSSProperties }) {
   const face = FACE_COLORS[card.color ?? "wild"];
-  const vars = { "--face": face.base, "--face-light": face.light, "--face-deep": face.deep } as CSSProperties;
+  const vars = {
+    "--face": face.base,
+    "--face-light": face.light,
+    "--face-deep": face.deep,
+    "--wild": card.dark ? DARK_WILD_CONIC : WILD_CONIC,
+  } as CSSProperties;
 
   return (
-    <CardShell className={className} style={{ ...vars, ...style }}>
+    <CardShell className={className} style={{ ...vars, ...style }} dark={card.dark}>
       <div
         className="relative size-full overflow-hidden rounded-[0.62em]"
         style={{
@@ -69,7 +84,7 @@ export function PlayingCard({ card, className, style }: { card: Card; className?
 }
 
 /** The outlined white glyph shown in two corners. */
-function Corner({ card, className }: { card: Card; className?: string }) {
+function Corner({ card, className }: { card: CardFace; className?: string }) {
   return (
     <div
       className={cn(
@@ -78,12 +93,30 @@ function Corner({ card, className }: { card: Card; className?: string }) {
       )}
     >
       {card.kind === "number" && <NumberGlyph value={card.value ?? 0} />}
-      {card.kind === "draw2" && "+2"}
+      {card.kind === "draw1" && "+1"}
+      {(card.kind === "draw2" || card.kind === "wild2") && "+2"}
       {card.kind === "wild4" && "+4"}
+      {card.kind === "draw5" && "+5"}
       {card.kind === "skip" && <SkipIcon className="size-[0.9em]" stroke="white" outline="var(--face-deep)" />}
+      {card.kind === "skipAll" && <SkipAllIcon className="size-[0.9em]" stroke="white" outline="var(--face-deep)" />}
       {card.kind === "reverse" && <ReverseIcon className="size-[0.9em]" fill="white" outline="var(--face-deep)" />}
+      {card.kind === "flip" && (
+        <FlipIcon className="size-[0.95em]" fill="white" other={DARK_INK} outline="var(--face-deep)" />
+      )}
       {card.kind === "wild" && (
-        <span className="block size-[0.8em] rounded-full ring-[0.08em] ring-white" style={{ background: WILD_CONIC }} />
+        <span
+          className="block size-[0.8em] rounded-full ring-[0.08em] ring-white"
+          style={{ background: "var(--wild)" }}
+        />
+      )}
+      {card.kind === "wildColor" && (
+        <span className="flex items-center">
+          +
+          <span
+            className="ml-[0.05em] block size-[0.6em] rounded-full ring-[0.08em] ring-white"
+            style={{ background: "var(--wild)" }}
+          />
+        </span>
       )}
     </div>
   );
@@ -98,18 +131,26 @@ function NumberGlyph({ value }: { value: number }) {
   );
 }
 
-/** The big white medallion in the middle with the card's symbol. */
-function Center({ card }: { card: Card }) {
-  const medallion =
-    "grid size-[6.6em] -rotate-12 place-items-center rounded-full bg-white shadow-[inset_0_-0.3em_0_rgba(0,0,0,0.12),0_0_0_0.3em_rgba(255,255,255,0.25)]";
+/** The big medallion in the middle with the card's symbol: white, or black on the dark side. */
+function Center({ card }: { card: CardFace }) {
+  const medallion = cn(
+    "grid size-[6.6em] -rotate-12 place-items-center rounded-full shadow-[inset_0_-0.3em_0_rgba(0,0,0,0.12),0_0_0_0.3em_rgba(255,255,255,0.25)]",
+    card.dark ? "bg-[#16121e]" : "bg-white",
+  );
 
-  if (card.kind === "wild") {
+  if (card.kind === "wild" || card.kind === "wildColor") {
     return (
       <div className={cn(medallion, "p-[0.45em]")}>
         <div
-          className="size-full rounded-full shadow-[inset_0_0_0_0.2em_rgba(0,0,0,0.15)]"
-          style={{ background: WILD_CONIC }}
-        />
+          className="grid size-full place-items-center rounded-full shadow-[inset_0_0_0_0.2em_rgba(0,0,0,0.15)]"
+          style={{ background: "var(--wild)" }}
+        >
+          {card.kind === "wildColor" && (
+            <span className="rotate-12 font-display text-[3.4em] leading-none font-extrabold text-white italic [paint-order:stroke] [-webkit-text-stroke:0.1em_#000]">
+              +?
+            </span>
+          )}
+        </div>
       </div>
     );
   }
@@ -120,10 +161,18 @@ function Center({ card }: { card: Card }) {
       </div>
     );
   }
-  if (card.kind === "draw2") {
+  if (card.kind === "wild2") {
     return (
       <div className={medallion}>
-        <MiniCards colors={[card.color!, card.color!]} />
+        <MiniCards colors={["yellow", "blue"]} />
+      </div>
+    );
+  }
+  if (card.kind === "draw1" || card.kind === "draw2" || card.kind === "draw5") {
+    const count = card.kind === "draw1" ? 1 : card.kind === "draw2" ? 2 : 5;
+    return (
+      <div className={medallion}>
+        <MiniCards colors={Array.from({ length: count }, () => card.color!)} />
       </div>
     );
   }
@@ -136,6 +185,17 @@ function Center({ card }: { card: Card }) {
           </span>
         )}
         {card.kind === "skip" && <SkipIcon className="size-[4.4em]" stroke="var(--face)" outline="var(--face-deep)" />}
+        {card.kind === "skipAll" && (
+          <SkipAllIcon className="size-[4.6em]" stroke="var(--face)" outline="var(--face-deep)" />
+        )}
+        {card.kind === "flip" && (
+          <FlipIcon
+            className="size-[4.6em]"
+            fill="var(--face)"
+            other={card.dark ? "white" : DARK_INK}
+            outline="var(--face-deep)"
+          />
+        )}
         {card.kind === "reverse" && (
           <ReverseIcon className="size-[4.4em]" fill="var(--face)" outline="var(--face-deep)" />
         )}
@@ -146,7 +206,7 @@ function Center({ card }: { card: Card }) {
 
 /** Small overlapping cards: the picture on +2 and +4 cards. */
 function MiniCards({ colors }: { colors: CardColor[] }) {
-  const spread = colors.length === 2 ? 0.9 : 0.7;
+  const spread = colors.length === 1 ? 0 : colors.length === 2 ? 0.9 : colors.length === 4 ? 0.7 : 0.45;
   return (
     <div className="relative h-[3.6em] w-[2.4em] rotate-12">
       {colors.map((color, i) => {
@@ -175,6 +235,45 @@ export function SkipIcon({ className, stroke, outline }: { className?: string; s
         <line x1="27" y1="73" x2="73" y2="27" stroke={outline} strokeWidth="24" />
         <circle cx="50" cy="50" r="34" stroke={stroke} strokeWidth="13" />
         <line x1="27" y1="73" x2="73" y2="27" stroke={stroke} strokeWidth="13" />
+      </g>
+    </svg>
+  );
+}
+
+/** Skip Everyone: the skip sign inside a ring of arrows going all the way round. */
+export function SkipAllIcon({ className, stroke, outline }: { className?: string; stroke: string; outline: string }) {
+  return (
+    <svg viewBox="0 0 100 100" className={className} aria-hidden>
+      <g strokeLinecap="round" fill="none">
+        <circle cx="50" cy="50" r="22" stroke={outline} strokeWidth="18" />
+        <line x1="35" y1="65" x2="65" y2="35" stroke={outline} strokeWidth="18" />
+        <circle cx="50" cy="50" r="44" stroke={outline} strokeWidth="14" strokeDasharray="38 31" />
+        <circle cx="50" cy="50" r="22" stroke={stroke} strokeWidth="9" />
+        <line x1="35" y1="65" x2="65" y2="35" stroke={stroke} strokeWidth="9" />
+        <circle cx="50" cy="50" r="44" stroke={stroke} strokeWidth="6" strokeDasharray="38 31" />
+      </g>
+    </svg>
+  );
+}
+
+/** Flip: a light card and a dark card, one turning over the other. */
+export function FlipIcon({
+  className,
+  fill,
+  other,
+  outline,
+}: {
+  className?: string;
+  fill: string;
+  other: string;
+  outline: string;
+}) {
+  return (
+    <svg viewBox="0 0 100 100" className={className} aria-hidden>
+      <g stroke={outline} strokeWidth="7" strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
+        <rect x="16" y="26" width="36" height="54" rx="7" fill={other} transform="rotate(-16 34 53)" />
+        <rect x="48" y="26" width="36" height="54" rx="7" fill={fill} transform="rotate(16 66 53)" />
+        <path d="M24 20 Q50 0 76 16 L80 8 L86 28 L66 28 L72 21 Q50 9 30 25 Z" fill={fill} />
       </g>
     </svg>
   );

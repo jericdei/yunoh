@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { Card, CardColor } from "./cards";
+import type { Card, CardColor, CardFace, CardKind, Side } from "./cards";
 import type { Reaction } from "./constants";
 import type { avatarSchema, roomSettingsSchema } from "./protocol";
 
@@ -26,6 +26,8 @@ export interface PlayerInfo {
   hasCalled: boolean;
   /** Down to one card without pressing the buzzer: anyone can catch them. */
   isCatchable: boolean;
+  /** Flip mode: the other side of their hand, which everyone else can see. `null` for yourself. */
+  backs: CardFace[] | null;
 }
 
 export interface PhaseTimer {
@@ -46,16 +48,23 @@ export interface TableView {
   dealerId: string;
   /** Cards the current player has to draw unless they stack. */
   pendingDraw: number;
+  /** The current player faces a Wild Draw Color: they draw until they get `color`. */
+  pendingColor: boolean;
   drawPile: number;
+  /** Flip mode: the side in play (`null` in classic games). */
+  side: Side | null;
+  /** Flip mode: the other side of the top card of the draw pile, which everyone can see. */
+  drawPileBack: CardFace | null;
   /** The card you just drew and may still play (only for you, on your turn). */
   drawnCardId: string | null;
-  /** The round started on a Wild and the first player has to pick its color. */
+  /** The top card is a Wild nobody picked a color for (the round started on it, or a Flip turned it up). */
   awaitingColor: boolean;
   /**
-   * You face a single Wild +4 and may challenge it: was `playerId` holding a card of `color` (the
-   * color before their +4)? `color` is null only for rounds saved before it was tracked.
+   * You face a single Wild +4 (or, in Flip mode, Wild +2 or Wild Draw Color: `kind`) and may
+   * challenge it: was `playerId` holding a card of `color` (the color before it)? `color` is null
+   * only for rounds saved before it was tracked.
    */
-  challenge: { playerId: string; color: CardColor | null } | null;
+  challenge: { playerId: string; color: CardColor | null; kind: CardKind } | null;
 }
 
 export interface Placement {
@@ -107,7 +116,9 @@ export type GameEvent =
   | { kind: "skip"; playerId: string }
   | { kind: "call"; playerId: string }
   | { kind: "caught"; playerId: string; byId: string }
-  | { kind: "challenge"; challengerId: string; targetId: string; success: boolean }
+  | { kind: "challenge"; challengerId: string; targetId: string; success: boolean; card?: CardKind }
+  /** Everything turned over: hands, draw pile and discard pile. */
+  | { kind: "flip"; playerId: string; side: Side }
   | { kind: "finish"; playerId: string; place: number }
   | { kind: "color"; playerId: string; color: CardColor }
   | { kind: "shuffle" }
