@@ -24,6 +24,8 @@ export function Table() {
   const rules = room.settings;
   const hand = table.hand;
   const [selected, setSelected] = useState<Set<string>>(EMPTY);
+  /** The card lifted by a first tap: tapping it again plays it. */
+  const [raised, setRaised] = useState<string | null>(null);
   /** Cards waiting for a color before they're played. */
   const [wildFor, setWildFor] = useState<string[] | null>(null);
 
@@ -32,6 +34,7 @@ export function Table() {
   useEffect(() => {
     setSelected(EMPTY);
     setWildFor(null);
+    setRaised(null);
   }, [table.turnId, hand.length, table.drawnCardId, table.pendingDraw]);
 
   const top = table.discard.at(-1)!;
@@ -49,6 +52,7 @@ export function Table() {
     send({ type: "play", cardIds, color });
     setSelected(EMPTY);
     setWildFor(null);
+    setRaised(null);
   };
 
   const onTap = (card: Card) => {
@@ -64,14 +68,23 @@ export function Table() {
       setSelected(EMPTY); // Another card: start over with it.
     }
     if (!playable.has(card.id)) {
+      setRaised(null);
       sound.play("error");
       return;
     }
     const hasTwin = hand.some((other) => other.id !== card.id && isSameNumberCard(card, other));
     if (rules.multiDrop && hasTwin && !table.drawnCardId) {
+      // Selecting is already a step before playing (there's a Play button), so no lift first.
+      setRaised(null);
       sound.play("select");
       return setSelected(new Set([card.id]));
     }
+    // First tap lifts the card, so a crowded hand doesn't play the wrong one by accident.
+    if (raised !== card.id) {
+      sound.play("select");
+      return setRaised(card.id);
+    }
+    setRaised(null);
     if (isWild(card)) return setWildFor([card.id]);
     play([card.id]);
   };
@@ -111,6 +124,7 @@ export function Table() {
           <div className="min-w-0 flex-1 space-y-1.5">
             <Status
               selectedCount={selected.size}
+              hasRaised={raised !== null}
               onPlaySelected={() => {
                 const ids = hand.filter((c) => selected.has(c.id)).map((c) => c.id);
                 play(ids);
@@ -138,6 +152,7 @@ export function Table() {
             playable={playable}
             highlight={isMyTurn}
             selected={selected}
+            raised={raised}
             drawnCardId={table.drawnCardId}
             onTap={onTap}
           />
@@ -159,11 +174,13 @@ export function Table() {
 /** What's going on, and the buttons for your turn. */
 function Status({
   selectedCount,
+  hasRaised,
   onPlaySelected,
   onClearSelection,
   onDraw,
 }: {
   selectedCount: number;
+  hasRaised: boolean;
   onPlaySelected: () => void;
   onClearSelection: () => void;
   onDraw: () => void;
@@ -218,6 +235,11 @@ function Status({
         Draw
       </Button>
     );
+  }
+
+  // A lifted card: say how to play it, but keep the turn's buttons (Draw, Take +2…).
+  if (hasRaised && isMyTurn && selectedCount === 0 && !table.awaitingColor && !table.challenge) {
+    text = "Tap the card again to play it.";
   }
 
   return (

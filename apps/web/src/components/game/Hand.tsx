@@ -14,12 +14,14 @@ interface HandProps {
   /** Whether to dim the rest: only while it's your turn. */
   highlight: boolean;
   selected: Set<string>;
+  /** The card lifted by a first tap, waiting for a second tap to be played. */
+  raised: string | null;
   drawnCardId: string | null;
   onTap: (card: Card) => void;
 }
 
 /** Your cards, fanned out along the bottom. Overlap tightens as the hand grows. */
-export function Hand({ cards, playable, highlight, selected, drawnCardId, onTap }: HandProps) {
+export function Hand({ cards, playable, highlight, selected, raised, drawnCardId, onTap }: HandProps) {
   const sorted = useMemo(() => [...cards].sort(compareCards), [cards]);
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(360);
@@ -76,17 +78,19 @@ export function Hand({ cards, playable, highlight, selected, drawnCardId, onTap 
             {sorted.map((card, i) => {
               const canPlay = playable.has(card.id);
               const isSelected = selected.has(card.id);
+              const isRaised = card.id === raised;
               const offset = i - middle;
               return (
                 <motion.div
                   key={card.id}
                   className="absolute top-0"
-                  style={{ zIndex: i, transformOrigin: "50% 140%" }}
+                  // A lifted card comes to the front, so it's shown whole even in a tight fan.
+                  style={{ zIndex: isRaised ? count : i, transformOrigin: "50% 140%" }}
                   initial={false}
                   animate={{
                     left: i * step,
                     rotate: offset * tilt,
-                    y: droop(i) - (isSelected ? 26 : canPlay && highlight ? 10 : 0),
+                    y: droop(i) - (isSelected || isRaised ? 26 : canPlay && highlight ? 10 : 0),
                   }}
                   exit={{ opacity: 0, scale: 0.6, transition: { duration: 0.12 } }}
                   transition={{ type: "spring", stiffness: 380, damping: 30 }}
@@ -96,7 +100,7 @@ export function Hand({ cards, playable, highlight, selected, drawnCardId, onTap 
                     index={i}
                     dim={highlight && !canPlay}
                     glow={card.id === drawnCardId}
-                    selected={isSelected}
+                    selected={isSelected || isRaised}
                     onTap={onTap}
                   />
                 </motion.div>
