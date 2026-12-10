@@ -10,7 +10,7 @@ export const DARK_COLORS = ["pink", "teal", "orange", "purple"] as const;
 export const ALL_COLORS = [...CARD_COLORS, ...DARK_COLORS] as const;
 export type CardColor = (typeof ALL_COLORS)[number];
 
-export type GameMode = "classic" | "flip";
+export type GameMode = "classic" | "flip" | "noMercy";
 /** Which side of the double-sided Flip cards is in play. Classic games are always on "light". */
 export type Side = "light" | "dark";
 
@@ -30,7 +30,17 @@ export type CardKind =
   // Flip mode, dark side
   | "draw5"
   | "skipAll"
-  | "wildColor";
+  | "wildColor"
+  // No Mercy mode (with skip, reverse, draw2 and skipAll)
+  | "draw4"
+  | "discardAll"
+  | "wildReverse4"
+  | "wild6"
+  | "wild10"
+  | "wildRoulette";
+
+/** No Mercy: holding this many cards knocks you out of the round. */
+export const MERCY_LIMIT = 25;
 
 /** What one side of a card shows. */
 export interface CardFace {
@@ -144,6 +154,42 @@ function flipSide(colors: readonly CardColor[], actions: CardKind[], wildDraw: C
   return faces;
 }
 
+/**
+ * The No Mercy deck: 168 cards. Per color two of 0–9, three each of +2, Skip, Reverse and
+ * Discard All, two each of +4 and Skip Everyone; 8 Wild Reverse +4, 4 Wild +6, 4 Wild +10 and
+ * 8 Wild Color Roulette. There are no plain Wilds.
+ */
+export function createNoMercyDeck(decks = 1): Card[] {
+  const cards: Card[] = [];
+  let n = 0;
+  const add = (kind: CardKind, color: CardColor | null, value: number | null = null) =>
+    cards.push({ id: `c${n++}`, kind, color, value });
+  for (let deck = 0; deck < decks; deck++) {
+    for (const color of CARD_COLORS) {
+      for (let copy = 0; copy < 2; copy++) {
+        for (let value = 0; value <= 9; value++) add("number", color, value);
+        add("draw4", color);
+        add("skipAll", color);
+      }
+      for (let copy = 0; copy < 3; copy++) {
+        add("draw2", color);
+        add("skip", color);
+        add("reverse", color);
+        add("discardAll", color);
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      add("wild6", null);
+      add("wild10", null);
+    }
+    for (let i = 0; i < 8; i++) {
+      add("wildReverse4", null);
+      add("wildRoulette", null);
+    }
+  }
+  return cards;
+}
+
 /** The same card turned over (Flip mode). Classic cards have no back and stay as they are. */
 export function flipCard(card: Card): Card {
   if (!card.back) return card;
@@ -158,15 +204,34 @@ export function frontOf(card: Card): Card {
   return front;
 }
 
-export const isWild = (card: CardFace): boolean =>
-  card.kind === "wild" || card.kind === "wild4" || card.kind === "wild2" || card.kind === "wildColor";
+const WILD_KINDS = new Set<CardKind>([
+  "wild",
+  "wild4",
+  "wild2",
+  "wildColor",
+  "wildReverse4",
+  "wild6",
+  "wild10",
+  "wildRoulette",
+]);
+export const isWild = (card: CardFace): boolean => WILD_KINDS.has(card.kind);
 
-/** +1, +2, +5: draw cards with a color. They stack on each other (house rule). */
+/**
+ * Does playing this card need a color? Every wild but the Color Roulette, whose color the next
+ * player picks.
+ */
+export const needsColor = (card: CardFace): boolean => isWild(card) && card.kind !== "wildRoulette";
+
+/** +1, +2, +4, +5: draw cards with a color. They stack on each other (house rule). */
 export const isColorDraw = (card: CardFace): boolean =>
-  card.kind === "draw1" || card.kind === "draw2" || card.kind === "draw5";
+  card.kind === "draw1" || card.kind === "draw2" || card.kind === "draw4" || card.kind === "draw5";
 
 /** Wild +4 and Wild +2: they stack on each other and on color draws (house rule). */
 export const isWildDraw = (card: CardFace): boolean => card.kind === "wild4" || card.kind === "wild2";
+
+/** No Mercy: a 7 swaps hands with a player of your choice. */
+export const isSwapCard = (card: CardFace, rules: HouseRules): boolean =>
+  rules.mode === "noMercy" && card.kind === "number" && card.value === 7;
 
 /**
  * Wild draws that are only "legal" without a card of the active color, so they can be
@@ -183,9 +248,15 @@ export function drawPenalty(card: CardFace): number {
     case "wild2":
       return 2;
     case "wild4":
+    case "draw4":
+    case "wildReverse4":
       return 4;
     case "draw5":
       return 5;
+    case "wild6":
+      return 6;
+    case "wild10":
+      return 10;
     default:
       return 0;
   }
@@ -207,6 +278,10 @@ export function cardPoints(card: Card): number {
       return card.back || card.dark ? 40 : 50;
     case "wild2":
     case "wild4":
+    case "wildReverse4":
+    case "wild6":
+    case "wild10":
+    case "wildRoulette":
       return 50;
     case "wildColor":
       return 60;
@@ -221,8 +296,12 @@ export function handPoints(hand: readonly Card[]): number {
 
 /** Can `card` go on the pile right now? */
 export function canPlay(card: Card, { top, color, pendingDraw, pendingColor, rules }: PlayContext): boolean {
-  // A Wild Draw Color can't be stacked: challenge it or draw.
+  // A Wild Draw Color (or Color Roulette) can't be stacked: challenge it or draw.
   if (pendingColor) return false;
+  // No Mercy: any draw card of equal or higher value goes on a draw card, whatever its color.
+  if (rules.mode === "noMercy" && pendingDraw > 0) {
+    return drawPenalty(card) > 0 && drawPenalty(card) >= drawPenalty(top);
+  }
   if (pendingDraw > 0) {
     // Facing a draw penalty: the only way out is stacking (when the house rules allow it).
     if (isColorDraw(top)) {
@@ -282,10 +361,16 @@ const KIND_ORDER: Record<CardKind, number> = {
   draw1: 5,
   draw2: 6,
   draw5: 7,
-  wild: 8,
-  wild2: 9,
-  wild4: 10,
-  wildColor: 11,
+  draw4: 8,
+  discardAll: 9,
+  wild: 10,
+  wild2: 11,
+  wild4: 12,
+  wildColor: 13,
+  wildReverse4: 14,
+  wild6: 15,
+  wild10: 16,
+  wildRoulette: 17,
 };
 
 /** Hand order: by color, then numbers ascending, then actions; wilds last. */
@@ -324,5 +409,17 @@ export function describeCard(card: CardFace): string {
       return "Wild +2";
     case "wildColor":
       return "Wild Draw Color";
+    case "draw4":
+      return `${color}+4`;
+    case "discardAll":
+      return `${color}Discard All`;
+    case "wildReverse4":
+      return "Wild Reverse +4";
+    case "wild6":
+      return "Wild +6";
+    case "wild10":
+      return "Wild +10";
+    case "wildRoulette":
+      return "Wild Color Roulette";
   }
 }

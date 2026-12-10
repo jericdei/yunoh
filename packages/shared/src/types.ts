@@ -28,6 +28,8 @@ export interface PlayerInfo {
   isCatchable: boolean;
   /** Flip mode: the other side of their hand, which everyone else can see. `null` for yourself. */
   backs: CardFace[] | null;
+  /** No Mercy: knocked out of this round for holding too many cards. */
+  isEliminated: boolean;
 }
 
 export interface PhaseTimer {
@@ -48,7 +50,10 @@ export interface TableView {
   dealerId: string;
   /** Cards the current player has to draw unless they stack. */
   pendingDraw: number;
-  /** The current player faces a Wild Draw Color: they draw until they get `color`. */
+  /**
+   * The current player faces a Wild Draw Color: they draw until they get `color`. With
+   * `awaitingColor` too, it's a Color Roulette: they pick the color first.
+   */
   pendingColor: boolean;
   drawPile: number;
   /** Flip mode: the side in play (`null` in classic games). */
@@ -119,6 +124,12 @@ export type GameEvent =
   | { kind: "challenge"; challengerId: string; targetId: string; success: boolean; card?: CardKind }
   /** Everything turned over: hands, draw pile and discard pile. */
   | { kind: "flip"; playerId: string; side: Side }
+  /** No Mercy: knocked out for holding too many cards. */
+  | { kind: "mercy"; playerId: string }
+  /** No Mercy: a 7 swapped these two players' hands. */
+  | { kind: "swap"; playerId: string; targetId: string }
+  /** No Mercy: a 0 passed every hand on to the next player, in the direction of play. */
+  | { kind: "rotate"; playerId: string; direction: 1 | -1 }
   | { kind: "finish"; playerId: string; place: number }
   | { kind: "color"; playerId: string; color: CardColor }
   | { kind: "shuffle" }

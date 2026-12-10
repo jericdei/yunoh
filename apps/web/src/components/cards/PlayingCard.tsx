@@ -1,4 +1,4 @@
-import type { CardColor, CardFace } from "@yunoh/shared";
+import { type CardColor, type CardFace, drawPenalty } from "@yunoh/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
@@ -95,7 +95,13 @@ function Corner({ card, className }: { card: CardFace; className?: string }) {
       {card.kind === "number" && <NumberGlyph value={card.value ?? 0} />}
       {card.kind === "draw1" && "+1"}
       {(card.kind === "draw2" || card.kind === "wild2") && "+2"}
-      {card.kind === "wild4" && "+4"}
+      {(card.kind === "wild4" || card.kind === "draw4" || card.kind === "wildReverse4") && "+4"}
+      {card.kind === "wild6" && "+6"}
+      {card.kind === "wild10" && <span className="text-[0.85em]">+10</span>}
+      {card.kind === "wildRoulette" && "?"}
+      {card.kind === "discardAll" && (
+        <DiscardAllIcon className="size-[0.95em]" fill="white" outline="var(--face-deep)" />
+      )}
       {card.kind === "draw5" && "+5"}
       {card.kind === "skip" && <SkipIcon className="size-[0.9em]" stroke="white" outline="var(--face-deep)" />}
       {card.kind === "skipAll" && <SkipAllIcon className="size-[0.9em]" stroke="white" outline="var(--face-deep)" />}
@@ -154,6 +160,41 @@ function Center({ card }: { card: CardFace }) {
       </div>
     );
   }
+  if (card.kind === "wildReverse4" || card.kind === "wild10" || card.kind === "wildRoulette") {
+    return (
+      <div className={cn(medallion, "p-[0.45em]")}>
+        <div
+          className="grid size-full place-items-center rounded-full shadow-[inset_0_0_0_0.2em_rgba(0,0,0,0.15)]"
+          style={{ background: "var(--wild)" }}
+        >
+          <div className="rotate-12">
+            {card.kind === "wildReverse4" && <ReverseIcon className="size-[4em]" fill="white" outline="#000" />}
+            {card.kind !== "wildReverse4" && (
+              <span className="font-display text-[3.2em] leading-none font-extrabold text-white italic [paint-order:stroke] [-webkit-text-stroke:0.1em_#000]">
+                {card.kind === "wild10" ? "+10" : "?"}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (card.kind === "wild6") {
+    return (
+      <div className={medallion}>
+        <MiniCards colors={["red", "blue", "yellow", "green", "red", "blue"]} />
+      </div>
+    );
+  }
+  if (card.kind === "discardAll") {
+    return (
+      <div className={medallion}>
+        <div className="rotate-12 text-(--face)">
+          <DiscardAllIcon className="size-[4.6em]" fill="var(--face)" outline="var(--face-deep)" />
+        </div>
+      </div>
+    );
+  }
   if (card.kind === "wild4") {
     return (
       <div className={medallion}>
@@ -168,8 +209,8 @@ function Center({ card }: { card: CardFace }) {
       </div>
     );
   }
-  if (card.kind === "draw1" || card.kind === "draw2" || card.kind === "draw5") {
-    const count = card.kind === "draw1" ? 1 : card.kind === "draw2" ? 2 : 5;
+  if (card.kind === "draw1" || card.kind === "draw2" || card.kind === "draw4" || card.kind === "draw5") {
+    const count = drawPenalty(card);
     return (
       <div className={medallion}>
         <MiniCards colors={Array.from({ length: count }, () => card.color!)} />
@@ -251,6 +292,20 @@ export function SkipAllIcon({ className, stroke, outline }: { className?: string
         <circle cx="50" cy="50" r="22" stroke={stroke} strokeWidth="9" />
         <line x1="35" y1="65" x2="65" y2="35" stroke={stroke} strokeWidth="9" />
         <circle cx="50" cy="50" r="44" stroke={stroke} strokeWidth="6" strokeDasharray="38 31" />
+      </g>
+    </svg>
+  );
+}
+
+/** Discard All: a fan of cards dropping down together. */
+export function DiscardAllIcon({ className, fill, outline }: { className?: string; fill: string; outline: string }) {
+  return (
+    <svg viewBox="0 0 100 100" className={className} aria-hidden>
+      <g stroke={outline} strokeWidth="6" strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
+        <rect x="14" y="14" width="30" height="44" rx="6" fill={fill} transform="rotate(-18 29 36)" />
+        <rect x="35" y="10" width="30" height="44" rx="6" fill={fill} />
+        <rect x="56" y="14" width="30" height="44" rx="6" fill={fill} transform="rotate(18 71 36)" />
+        <path d="M38 64 H62 V74 H74 L50 94 L26 74 H38 Z" fill={fill} />
       </g>
     </svg>
   );

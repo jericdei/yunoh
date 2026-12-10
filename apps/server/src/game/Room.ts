@@ -375,7 +375,7 @@ export class Room {
       case "react":
         return this.react(player, message.reaction);
       case "play":
-        return this.act(player, (round) => round.play(player.id, message.cardIds, message.color));
+        return this.act(player, (round) => round.play(player.id, message.cardIds, message.color, message.targetId));
       case "draw":
         return this.act(player, (round) => round.draw(player.id));
       case "pass":
@@ -626,7 +626,8 @@ export class Room {
   private endRound(round: Round): void {
     this.turnTimer.clear();
     const last = round.activeIds;
-    const order = [...round.finished, ...last];
+    // No Mercy: knocked-out players come last, the latest one first.
+    const order = [...round.finished, ...last, ...[...round.eliminated].reverse()];
     const placements: Placement[] = order.flatMap((id, index) => {
       const player = this.players.get(id);
       if (!player) return [];
@@ -710,6 +711,7 @@ export class Room {
       place: this.phase === "lobby" ? null : placeOf(p.id),
       hasCalled: round?.called.has(p.id) ?? false,
       isCatchable: round?.catchable.has(p.id) ?? false,
+      isEliminated: round?.eliminated.includes(p.id) ?? false,
       // Flip mode: you see the other side of everyone's cards but your own.
       backs:
         round && this.settings.mode === "flip" && p.id !== player.id

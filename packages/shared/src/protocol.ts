@@ -16,8 +16,11 @@ export const playerNameSchema = z.string().trim().min(1).max(LIMITS.nameLength);
 export const cardColorSchema = z.enum(ALL_COLORS);
 
 export const roomSettingsSchema = z.object({
-  /** "flip": the double-sided deck with a light and a dark side. */
-  mode: z.enum(["classic", "flip"]),
+  /**
+   * "flip": the double-sided deck with a light and a dark side. "noMercy": the 168-card deck with
+   * big draw cards, always-on stacking, 7-0 swaps and the 25-card knockout.
+   */
+  mode: z.enum(["classic", "flip", "noMercy"]),
   rounds: intInRange(LIMITS.rounds),
   turnTime: intInRange(LIMITS.turnTime),
   maxPlayers: intInRange(LIMITS.maxPlayers),
@@ -66,17 +69,24 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("lobby") }),
   z.object({ type: z.literal("kick"), playerId: id }),
   z.object({ type: z.literal("rename"), name: playerNameSchema }),
-  /** Play one card, or several identical ones (house rule). Wilds need a color. */
+  /**
+   * Play one card, or several identical ones (house rule). Wilds need a color; in No Mercy a 7
+   * needs the player to swap hands with.
+   */
   z.object({
     type: z.literal("play"),
     cardIds: z.array(id).min(1).max(4),
     color: cardColorSchema.optional(),
+    targetId: id.optional(),
   }),
   /** Draw a card, or take the pending +2/+4 penalty. */
   z.object({ type: z.literal("draw") }),
   /** Keep the card you just drew and end your turn. */
   z.object({ type: z.literal("pass") }),
-  /** Pick the color when the top card is a Wild nobody picked for (round start, or after a Flip). */
+  /**
+   * Pick the color when the top card is a Wild nobody picked for (round start, or after a Flip),
+   * or the color you'll draw until, facing a Color Roulette.
+   */
   z.object({ type: z.literal("chooseColor"), color: cardColorSchema }),
   /** Press the buzzer: you're down to your last card. */
   z.object({ type: z.literal("call") }),

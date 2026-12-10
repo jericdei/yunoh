@@ -9,6 +9,7 @@ import {
   colorsOf,
   createDeck,
   createFlipDeck,
+  createNoMercyDeck,
   drawPenalty,
   flipCard,
   type GameEvent,
@@ -17,7 +18,10 @@ import {
   handPoints,
   hasColor,
   isChallengeable,
+  isSwapCard,
   isWild,
+  MERCY_LIMIT,
+  needsColor,
   PLAYERS_PER_DECK,
   type PlayContext,
   type Side,
@@ -63,6 +67,8 @@ export interface RoundState {
   finished: string[];
   points: [string, number][];
   removed: string[];
+  /** Missing from saves made before No Mercy mode. */
+  eliminated?: string[];
   called: string[];
   catchable: string[];
   /** `color` is missing from saves made before it was added, `kind` from those before Flip mode. */
@@ -107,6 +113,8 @@ export class Round {
   readonly points = new Map<string, number>();
   /** Players who left the room mid-round. They take no further part. */
   private readonly removed = new Set<string>();
+  /** No Mercy: knocked out for holding too many cards, in order. They place last, latest first. */
+  readonly eliminated: string[] = [];
   /** Pressed the buzzer and are safe. */
   readonly called = new Set<string>();
   /** Down to one card without calling: anyone can catch them until their next turn. */
@@ -131,7 +139,12 @@ export class Round {
       return;
     }
     const decks = Math.ceil(this.seats.length / PLAYERS_PER_DECK);
-    const deck = this.rules.mode === "flip" ? createFlipDeck(decks, this.random) : createDeck(decks);
+    const deck =
+      this.rules.mode === "flip"
+        ? createFlipDeck(decks, this.random)
+        : this.rules.mode === "noMercy"
+          ? createNoMercyDeck(decks)
+          : createDeck(decks);
     this.drawPile = options.deck ? [...options.deck] : shuffle(deck, this.random);
     this.deal();
   }
@@ -155,6 +168,7 @@ export class Round {
       finished: this.finished,
       points: [...this.points],
       removed: [...this.removed],
+      eliminated: this.eliminated,
       called: [...this.called],
       catchable: [...this.catchable],
       lastWild4: this.lastWild4,
@@ -177,6 +191,7 @@ export class Round {
     this.finished.push(...state.finished);
     for (const [id, points] of state.points) this.points.set(id, points);
     for (const id of state.removed) this.removed.add(id);
+    this.eliminated.push(...(state.eliminated ?? []));
     for (const id of state.called) this.called.add(id);
     for (const id of state.catchable) this.catchable.add(id);
     this.lastWild4 = state.lastWild4 ? { color: null, kind: "wild4", ...state.lastWild4 } : null;
@@ -191,8 +206,11 @@ export class Round {
     }
 
     // A wild draw (or a Flip) can't start the round: it goes back into the deck and another card is turned.
+    // No Mercy starts on a number card.
+    const unfit = (card: Card) =>
+      this.rules.mode === "noMercy" ? card.kind !== "number" : isChallengeable(card) || card.kind === "flip";
     let first = this.drawPile.pop()!;
-    while (isChallengeable(first) || first.kind === "flip") {
+    while (unfit(first)) {
       const at = Math.floor(this.random() * this.drawPile.length);
       this.drawPile.splice(at, 0, first);
       first = this.drawPile.pop()!;
@@ -248,7 +266,7 @@ export class Round {
 
   /** Still holding cards and still in the room. */
   isActive(id: string): boolean {
-    return this.hands.has(id) && !this.removed.has(id) && !this.finished.includes(id);
+    return this.hands.has(id) && !this.removed.has(id) && !this.finished.includes(id) && !this.eliminated.includes(id);
   }
 
   get activeIds(): string[] {
@@ -274,6 +292,8 @@ export class Round {
     const target = this.lastWild4?.by;
     const top = this.top;
     const lone = top.kind === "wildColor" ? this.pendingColor : this.pendingDraw === drawPenalty(top);
+    // No Mercy has no challenges: stack or take it.
+    if (this.rules.mode === "noMercy") return false;
     return this.current === id && isChallengeable(top) && lone && target !== undefined && this.isActive(target);
   }
 
@@ -303,7 +323,7 @@ export class Round {
 
   // ── Actions ─────────────────────────────────────────────────────────────
 
-  play(id: string, cardIds: string[], chosen?: CardColor): ActionResult {
+  play(id: string, cardIds: string[], chosen?: CardColor, targetId?: string): ActionResult {
     if (this.current !== id) return fail("It's not your turn.");
     if (this.awaitingColor) return fail("Pick a color first.");
     if (new Set(cardIds).size !== cardIds.length) return fail("Invalid cards.");
@@ -317,25 +337,44 @@ export class Round {
     }
     if (!canPlayGroup(played, this.context())) return fail("That card can't be played now.");
     const last = played.at(-1)!;
-    if (isWild(last) && !chosen) return fail("Pick a color for your wild card.");
-    if (isWild(last) && !this.colors.includes(chosen!)) return fail("That color isn't on this side.");
+    if (needsColor(last) && !chosen) return fail("Pick a color for your wild card.");
+    if (needsColor(last) && !this.colors.includes(chosen!)) return fail("That color isn't on this side.");
+
+    // No Mercy 7: swap hands with someone (unless it was your last card).
+    let swapWith: string | null = null;
+    if (isSwapCard(last, this.rules) && hand.length > played.length) {
+      const others = this.activeIds.filter((other) => other !== id);
+      swapWith = targetId ?? (others.length === 1 ? others[0]! : null);
+      if (!swapWith) return fail("Pick a player to swap hands with.");
+      if (!others.includes(swapWith)) return fail("You can't swap with that player.");
+    }
 
     const colorBefore = this.color;
     const legalWild4 = !hasColor(hand, colorBefore);
     const playedIds = new Set(cardIds);
-    this.hands.set(
-      id,
-      hand.filter((card) => !playedIds.has(card.id)),
-    );
-    this.discard.push(...played);
-    this.color = isWild(last) ? chosen! : last.color;
+    let rest = hand.filter((card) => !playedIds.has(card.id));
+    // Discard All: every other card of its color goes too, under it.
+    let thrown = played;
+    if (last.kind === "discardAll") {
+      thrown = [...rest.filter((card) => card.color === last.color), ...played];
+      rest = rest.filter((card) => card.color !== last.color);
+    }
+    this.hands.set(id, rest);
+    this.discard.push(...thrown);
+    this.color = needsColor(last) ? chosen! : last.color;
     this.drawnCardId = null;
-    this.emit({ kind: "play", playerId: id, cards: played, color: this.color });
+    this.emit({ kind: "play", playerId: id, cards: thrown, color: this.color });
     // Before scoring, so someone going out on a Flip scores the other side.
     if (last.kind === "flip") this.flipAll(id);
 
     this.afterHandShrinks(id);
     if (this.isOver) return this.endIfOver();
+
+    // No Mercy 7-0 (not when that was their last card: they're out).
+    if (this.isActive(id) && swapWith) this.swapHands(id, swapWith);
+    if (this.isActive(id) && this.rules.mode === "noMercy" && last.kind === "number" && last.value === 0) {
+      this.rotateHands(id);
+    }
 
     switch (last.kind) {
       case "skip": {
@@ -363,6 +402,24 @@ export class Round {
       case "wild4":
         this.pendingDraw += drawPenalty(last);
         this.lastWild4 = isWild(last) ? { by: id, legal: legalWild4, color: colorBefore, kind: last.kind } : null;
+        return this.beginTurn(this.nextFrom(id, 1));
+      case "wildReverse4":
+        // Reverse first: the +4 hits the player in the new direction.
+        this.direction = this.direction === 1 ? -1 : 1;
+        this.pendingDraw += drawPenalty(last);
+        this.lastWild4 = null;
+        return this.beginTurn(this.nextFrom(id, 1));
+      case "draw4":
+      case "wild6":
+      case "wild10":
+        this.pendingDraw += drawPenalty(last);
+        this.lastWild4 = null;
+        return this.beginTurn(this.nextFrom(id, 1));
+      case "wildRoulette":
+        // The next player names a color, then draws until it comes up.
+        this.pendingColor = true;
+        this.awaitingColor = true;
+        this.lastWild4 = null;
         return this.beginTurn(this.nextFrom(id, 1));
       case "wildColor":
         this.pendingColor = true;
@@ -392,8 +449,13 @@ export class Round {
       return this.beginTurn(this.nextFrom(id, 1));
     }
 
-    const [card] = this.giveCards(id, 1, false);
-    if (card && canPlay(card, this.context())) {
+    // No Mercy: keep drawing until a card can be played (or the 25-card limit knocks you out).
+    const untilPlayable = this.rules.mode === "noMercy";
+    const drawn = this.giveCards(id, untilPlayable ? Number.POSITIVE_INFINITY : 1, false, (c) =>
+      canPlay(c, this.context()),
+    );
+    const card = drawn.at(-1);
+    if (this.isActive(id) && card && canPlay(card, this.context())) {
       this.drawnCardId = card.id;
       return ok;
     }
@@ -416,6 +478,12 @@ export class Round {
     this.awaitingColor = false;
     this.color = color;
     this.emit({ kind: "color", playerId: id, color });
+    if (this.pendingColor) {
+      // Color Roulette: draw until that color comes up, and the turn is lost.
+      this.pendingColor = false;
+      this.giveUntilColor(id, color);
+      return this.beginTurn(this.nextFrom(id, 1));
+    }
     return ok;
   }
 
@@ -620,14 +688,15 @@ export class Round {
       this.giveCards(id, 1, true);
       return;
     }
-    this.giveCards(id, Number.POSITIVE_INFINITY, true, color);
+    this.giveCards(id, Number.POSITIVE_INFINITY, true, (card) => card.color === color);
   }
 
   /**
    * Deals `count` cards from the draw pile, reshuffling the discards when it runs out. With
-   * `until`, stops early once a card of that color is dealt.
+   * `until`, stops early once a card it accepts is dealt. No Mercy: reaching the limit knocks the
+   * player out on the spot.
    */
-  private giveCards(id: string, count: number, penalty: boolean, until?: CardColor): Card[] {
+  private giveCards(id: string, count: number, penalty: boolean, until?: (card: Card) => boolean): Card[] {
     const hand = this.hands.get(id);
     if (!hand) return [];
     const given: Card[] = [];
@@ -637,7 +706,8 @@ export class Round {
       if (!card) break;
       hand.push(card);
       given.push(card);
-      if (until && card.color === until) break;
+      if (until?.(card)) break;
+      if (this.rules.mode === "noMercy" && hand.length >= MERCY_LIMIT) break;
     }
     if (given.length > 0) {
       this.emit({ kind: "draw", playerId: id, count: given.length, penalty });
@@ -646,7 +716,43 @@ export class Round {
         this.catchable.delete(id);
       }
     }
+    if (this.rules.mode === "noMercy" && hand.length >= MERCY_LIMIT && this.isActive(id)) this.eliminate(id);
     return given;
+  }
+
+  /** No Mercy: too many cards. They're out of the round and their cards go under the draw pile. */
+  private eliminate(id: string): void {
+    this.eliminated.push(id);
+    this.called.delete(id);
+    this.catchable.delete(id);
+    this.drawPile.unshift(...shuffle(this.handOf(id), this.random));
+    this.hands.set(id, []);
+    this.emit({ kind: "mercy", playerId: id });
+  }
+
+  /** No Mercy 7: the two players trade hands. */
+  private swapHands(id: string, targetId: string): void {
+    const mine = this.handOf(id);
+    this.hands.set(id, this.handOf(targetId));
+    this.hands.set(targetId, mine);
+    for (const who of [id, targetId]) {
+      this.called.delete(who);
+      this.catchable.delete(who);
+    }
+    this.emit({ kind: "swap", playerId: id, targetId });
+  }
+
+  /** No Mercy 0: every hand moves on to the next player in the direction of play. */
+  private rotateHands(id: string): void {
+    const order = this.activeIds;
+    if (this.direction === -1) order.reverse();
+    const hands = order.map((who) => this.handOf(who));
+    order.forEach((who, i) => {
+      this.hands.set(who, hands[(i - 1 + order.length) % order.length]!);
+      this.called.delete(who);
+      this.catchable.delete(who);
+    });
+    this.emit({ kind: "rotate", playerId: id, direction: this.direction });
   }
 
   private reshuffle(): void {

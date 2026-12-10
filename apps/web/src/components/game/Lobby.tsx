@@ -33,6 +33,12 @@ const MODES: { mode: Mode; label: string; description: string }[] = [
     description:
       "Double-sided cards. A Flip card turns everything over to the dark side: +5, Skip Everyone, Wild Draw Color.",
   },
+  {
+    mode: "noMercy",
+    label: "No Mercy",
+    description:
+      "168 brutal cards: +6, +10, Color Roulette, Discard All, 7-0 swaps. Stack bigger draws; 25 cards and you're out.",
+  },
 ];
 
 const NUMERIC_SETTINGS: { key: NumericSetting; label: string; options: number[]; format?: (n: number) => string }[] = [
@@ -85,6 +91,10 @@ const RULES: Record<Mode, { key: RuleSetting; label: string; description: string
       label: "Stack Wild +2s",
       description: "Answer a Wild +2 (or a +1 chain) with a Wild +2. Wild Draw Color never stacks.",
     },
+    { key: "multiDrop", label: "Drop doubles", description: "Play identical cards (same color and number) together." },
+  ],
+  // Stacking is part of No Mercy's rules: any draw card of equal or higher value, always on.
+  noMercy: [
     { key: "multiDrop", label: "Drop doubles", description: "Play identical cards (same color and number) together." },
   ],
 };
@@ -145,7 +155,7 @@ export function Lobby() {
           <fieldset disabled={!isHost} className="space-y-4">
             <div className="space-y-1">
               <span className="text-[11px] font-semibold tracking-wide text-white/50 uppercase">Game mode</span>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid gap-2 sm:grid-cols-3">
                 {MODES.map(({ mode, label, description }) => (
                   <button
                     key={mode}

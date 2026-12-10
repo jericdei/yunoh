@@ -7,7 +7,8 @@ import {
   canPlay,
   colorsOf,
   isSameNumberCard,
-  isWild,
+  isSwapCard,
+  needsColor,
   type PlayContext,
 } from "@yunoh/shared";
 import { AnimatePresence, motion } from "motion/react";
@@ -23,6 +24,7 @@ import { Hand } from "./Hand";
 import { Piles } from "./Piles";
 import { playerName, useRoom } from "./RoomContext";
 import { placeLabel, Seats } from "./Seats";
+import { SwapPicker } from "./SwapPicker";
 
 const EMPTY = new Set<string>();
 
@@ -37,12 +39,16 @@ export function Table() {
   const [raised, setRaised] = useState<string | null>(null);
   /** Cards waiting for a color before they're played. */
   const [wildFor, setWildFor] = useState<string[] | null>(null);
+  /** No Mercy: a 7 waiting for the player to swap hands with. */
+  const [swapFor, setSwapFor] = useState<string[] | null>(null);
+  const swapTargets = room.players.filter((p) => p.id !== self.id && p.inRound && p.place === null && !p.isEliminated);
 
   // A new turn, a new hand or a drawn card: start over.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these are the triggers
   useEffect(() => {
     setSelected(EMPTY);
     setWildFor(null);
+    setSwapFor(null);
     setRaised(null);
   }, [table.turnId, hand.length, table.drawnCardId, table.pendingDraw, table.pendingColor, table.side]);
 
@@ -57,11 +63,22 @@ export function Table() {
     return new Set(candidates.filter((card) => canPlay(card, context)).map((card) => card.id));
   }, [isMyTurn, table, hand, context]);
 
-  const play = (cardIds: string[], color?: CardColor) => {
-    send({ type: "play", cardIds, color });
+  const play = (cardIds: string[], color?: CardColor, targetId?: string) => {
+    send({ type: "play", cardIds, color, targetId });
     setSelected(EMPTY);
     setWildFor(null);
+    setSwapFor(null);
     setRaised(null);
+  };
+
+  /** Play these cards, first asking for whatever the last one needs: a color, or who to swap with. */
+  const startPlay = (cardIds: string[]) => {
+    const last = hand.find((c) => c.id === cardIds.at(-1));
+    if (!last) return;
+    if (needsColor(last)) return setWildFor(cardIds);
+    // A 7 that isn't your last card, with more than one player to pick from.
+    if (isSwapCard(last, rules) && hand.length > cardIds.length && swapTargets.length > 1) return setSwapFor(cardIds);
+    play(cardIds);
   };
 
   const onTap = (card: Card) => {
@@ -94,8 +111,7 @@ export function Table() {
       return setRaised(card.id);
     }
     setRaised(null);
-    if (isWild(card)) return setWildFor([card.id]);
-    play([card.id]);
+    startPlay([card.id]);
   };
 
   const canDraw = isMyTurn && !table.awaitingColor && !table.drawnCardId;
@@ -136,7 +152,7 @@ export function Table() {
               hasRaised={raised !== null}
               onPlaySelected={() => {
                 const ids = hand.filter((c) => selected.has(c.id)).map((c) => c.id);
-                play(ids);
+                startPlay(ids);
               }}
               onClearSelection={() => setSelected(EMPTY)}
               onDraw={draw}
@@ -146,7 +162,7 @@ export function Table() {
               {isMyTurn && <TurnBar />}
             </div>
           </div>
-          {self.inRound && self.place === null && (
+          {self.inRound && self.place === null && !self.isEliminated && (
             <Buzzer
               enabled={canCall}
               urgent={self.isCatchable}
@@ -172,8 +188,17 @@ export function Table() {
         {(wildFor || (isMyTurn && table.awaitingColor)) && (
           <ColorPicker
             colors={colorsOf(table.side ?? "light")}
+            title={!wildFor && table.pendingColor ? "Color Roulette!" : undefined}
+            hint={!wildFor && table.pendingColor ? "Pick a color: you'll draw until it comes up." : undefined}
             onPick={(color) => (wildFor ? play(wildFor, color) : send({ type: "chooseColor", color }))}
             onCancel={wildFor ? () => setWildFor(null) : undefined}
+          />
+        )}
+        {swapFor && (
+          <SwapPicker
+            players={swapTargets}
+            onPick={(targetId) => play(swapFor, undefined, targetId)}
+            onCancel={() => setSwapFor(null)}
           />
         )}
       </AnimatePresence>
@@ -205,14 +230,22 @@ function Status({
     text = "You'll be dealt in next round. Enjoy the show!";
   } else if (self.place !== null) {
     text = `You finished ${placeLabel(self.place)}! 🎉 Watching the rest…`;
+  } else if (self.isEliminated) {
+    text = "No mercy! You hit 25 cards and you're out this round.";
+  } else if (!table.turnId) {
+    text = "…"; // Our play is on its way to the server.
   } else if (!isMyTurn) {
     text = table.pendingColor
-      ? `${turnName} draws until they get ${table.color}…`
+      ? table.awaitingColor
+        ? `${turnName} spins the Color Roulette…`
+        : `${turnName} draws until they get ${table.color}…`
       : table.pendingDraw > 0
         ? `${turnName} faces +${table.pendingDraw}…`
         : `${turnName}'s turn`;
   } else if (table.awaitingColor) {
-    text = "The top card is a Wild: pick its color.";
+    text = table.pendingColor
+      ? "Color Roulette! Pick a color, then draw until it comes up."
+      : "The top card is a Wild: pick its color.";
   } else if (selectedCount > 0) {
     text = `${selectedCount} card${selectedCount === 1 ? "" : "s"} selected`;
     actions = (
@@ -236,7 +269,10 @@ function Status({
       </Button>
     );
   } else if (table.pendingDraw > 0) {
-    text = "Stack it, or take the hit!";
+    text =
+      room.settings.mode === "noMercy"
+        ? "Stack an equal or bigger draw, or take the hit!"
+        : "Stack it, or take the hit!";
     actions = (
       <Button size="sm" variant="accent" onClick={onDraw}>
         Take +{table.pendingDraw}
@@ -250,7 +286,10 @@ function Status({
       </Button>
     );
   } else {
-    text = "Your turn! Play a card or draw.";
+    text =
+      room.settings.mode === "noMercy"
+        ? "Your turn! Play a card, or draw until you can."
+        : "Your turn! Play a card or draw.";
     actions = (
       <Button size="sm" variant="secondary" onClick={onDraw}>
         Draw

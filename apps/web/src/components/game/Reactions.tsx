@@ -156,8 +156,8 @@ function Clip({ src, poster }: { src: string; poster: string }) {
       poster={poster}
       playsInline
       preload="auto"
-      // Sized by the clip itself, so landscape and portrait clips both fit.
-      className="block max-h-[min(28dvh,13rem)] w-auto max-w-[min(52vw,15rem)] rounded-2xl bg-black shadow-2xl ring-[3px] ring-white"
+      // Every clip is shown square (centered crop), whatever its own shape.
+      className="block aspect-square w-[min(40vw,26dvh,12rem)] rounded-2xl bg-black object-cover shadow-2xl ring-[3px] ring-white"
     />
   );
 }

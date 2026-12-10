@@ -47,6 +47,10 @@ export function HowToPlay() {
         go again), Wild Draw Color (draw until you get the color). Flip scoring: +1 10, Skip Everyone 30, wilds 40, Wild
         +2 50, Wild Draw Color 60.
         <br />
+        No Mercy mode: stack any draw card of equal or higher value, draw until you can play, a 7 swaps hands with a
+        player you pick and a 0 passes every hand on. Discard All throws every card of its color; Color Roulette makes
+        the next player pick a color and draw until it comes up. Hold 25 cards and you're out of the round.
+        <br />
         The <span className="rounded-full bg-white px-1 font-extrabold text-felt-950">D</span> marks the dealer: the
         player to their left starts the round, and the deal moves one seat to the left every round.
       </p>

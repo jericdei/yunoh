@@ -5,18 +5,23 @@ import {
   CLOSE_CODE_KICKED,
   CLOSE_CODE_REPLACED,
   type ClientMessage,
+  type ClientMessageOf,
   type GameEvent,
   type RoomSnapshot,
   type ServerMessage,
 } from "@yunoh/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getWebSocketUrl } from "@/lib/config";
+import { predictPlay } from "@/lib/predict";
 import type { Profile } from "@/lib/profile";
 import { getSessionToken } from "@/lib/session";
+import { sound } from "@/lib/sound";
 
 const RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000];
 /** Chat messages kept on the client. */
 const CHAT_KEEP = 100;
+/** A predicted play the server hasn't confirmed in this long is undone. */
+const PREDICTION_TIMEOUT_MS = 4_000;
 
 /**
  * - `connecting`: first attempt to join.
@@ -35,6 +40,8 @@ export class EventBus {
   private readonly listeners = new Set<Listener>();
   /** Who played each card recently, so the discard pile can fly it in from their seat. */
   readonly cardOrigins = new Map<string, string>();
+  /** Cards we played ahead of the server (their sound already played): see `predictPlay`. */
+  readonly predicted = new Set<string>();
 
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -65,6 +72,22 @@ export function useRoomConnection(code: string, profile: Profile | null) {
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [bus] = useState(() => new EventBus());
   const socketRef = useRef<WebSocket | null>(null);
+  /** The last state the server sent, under any prediction shown on top of it. */
+  const confirmedRef = useRef<RoomSnapshot | null>(null);
+  /** Our play shown ahead of the server (see `predictPlay`), while it waits for the answer. */
+  const pendingRef = useRef<{ message: ClientMessageOf<"play">; timer: ReturnType<typeof setTimeout> } | null>(null);
+  /** Stop predicting: the server answered, refused, or took too long. */
+  const dropPrediction = useCallback(
+    (sounded: boolean) => {
+      const pending = pendingRef.current;
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      pendingRef.current = null;
+      // Refused or lost: no play event will come to consume these.
+      if (!sounded) for (const id of pending.message.cardIds) bus.predicted.delete(id);
+    },
+    [bus],
+  );
   // Read at (re)join time, so renaming in the room doesn't tear down the connection.
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -106,6 +129,21 @@ export function useRoomConnection(code: string, profile: Profile | null) {
           case "state":
             joined = everJoined = true;
             attempt = 0;
+            confirmedRef.current = message.state;
+            if (pendingRef.current) {
+              // Something else changed (a buzzer, a timer…) before the server got to our play: keep
+              // showing it on top of the new state.
+              const { table, selfId } = message.state;
+              const ids = pendingRef.current.message.cardIds;
+              const waiting = table?.turnId === selfId && ids.every((id) => table.hand.some((c) => c.id === id));
+              const again = waiting ? predictPlay(message.state, pendingRef.current.message) : null;
+              if (again) {
+                setRoom(again);
+                setStatus("connected");
+                break;
+              }
+              dropPrediction(true);
+            }
             setRoom(message.state);
             setStatus("connected");
             break;
@@ -122,6 +160,11 @@ export function useRoomConnection(code: string, profile: Profile | null) {
             break;
           }
           case "error":
+            // Our predicted play was refused: back to what the server last said.
+            if (pendingRef.current && confirmedRef.current) {
+              dropPrediction(false);
+              setRoom(confirmedRef.current);
+            }
             if (joined) bus.emit({ kind: "notice", text: message.message, tone: "warning" });
             else {
               // Join rejected (room gone, full, …): retrying won't help.
@@ -177,12 +220,29 @@ export function useRoomConnection(code: string, profile: Profile | null) {
         socket.close();
       }
     };
-  }, [code, hasProfile, bus]);
+  }, [code, hasProfile, bus, dropPrediction]);
 
-  const send = useCallback((message: ClientMessage) => {
-    const socket = socketRef.current;
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-  }, []);
+  const send = useCallback(
+    (message: ClientMessage) => {
+      const socket = socketRef.current;
+      if (socket?.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify(message));
+      // Show our own play right away instead of waiting a round trip for the server.
+      const confirmed = confirmedRef.current;
+      if (message.type !== "play" || !confirmed || pendingRef.current) return;
+      const predicted = predictPlay(confirmed, message);
+      if (!predicted) return;
+      for (const id of message.cardIds) bus.predicted.add(id);
+      sound.play("card");
+      setRoom(predicted);
+      const timer = setTimeout(() => {
+        dropPrediction(false);
+        if (confirmedRef.current) setRoom(confirmedRef.current);
+      }, PREDICTION_TIMEOUT_MS);
+      pendingRef.current = { message, timer };
+    },
+    [bus, dropPrediction],
+  );
 
   return { room, status, error, kicked, bus, send, chat };
 }

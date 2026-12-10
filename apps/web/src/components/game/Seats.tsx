@@ -132,11 +132,11 @@ function Seat({ player }: { player: PlayerInfo }) {
         {player.name}
       </span>
       <Score score={player.score} leading={leaders.has(player.id)} />
-      {player.inRound && player.place === null ? (
+      {player.inRound && player.place === null && !player.isEliminated ? (
         <MiniHand count={player.cardCount} called={player.hasCalled} backs={player.backs} />
       ) : (
         <span className="h-6 text-[11px] text-white/45">
-          {player.place !== null ? `${placeLabel(player.place)} place` : "next round"}
+          {player.place !== null ? `${placeLabel(player.place)} place` : player.isEliminated ? "💀 out" : "next round"}
         </span>
       )}
     </div>

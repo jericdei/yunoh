@@ -24,9 +24,13 @@ function soundFor(event: GameEvent, selfId: string | undefined): Sfx | null {
     case "deal":
     case "shuffle":
     case "flip":
+    case "swap":
+    case "rotate":
       return "shuffle";
+    case "mercy":
+      return "caught";
     case "play":
-      return "card";
+      return null; // Played in the listener below (unless we already did, for our own predicted play).
     case "draw":
       return "draw";
     case "skip":
@@ -63,6 +67,11 @@ export function useGameSounds(room: RoomSnapshot | null, bus: EventBus) {
   useEffect(
     () =>
       bus.subscribe((event) => {
+        if (event.kind === "play") {
+          const ours = event.cards.some((card) => bus.predicted.delete(card.id));
+          if (!ours) sound.play("card");
+          return;
+        }
         const name = soundFor(event, selfRef.current);
         if (name) sound.play(name);
       }),

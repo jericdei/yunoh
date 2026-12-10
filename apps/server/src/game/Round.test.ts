@@ -5,6 +5,7 @@ import {
   type CardKind,
   cardPoints,
   createFlipDeck,
+  createNoMercyDeck,
   type GameEvent,
   HAND_SIZE,
   type HouseRules,
@@ -628,5 +629,111 @@ describe("flip mode", () => {
     expect(deck.every((c) => c.back?.dark)).toBe(true);
     expect(deck.filter((c) => c.kind === "flip")).toHaveLength(8);
     expect(deck.filter((c) => c.back?.kind === "wildColor")).toHaveLength(4);
+  });
+});
+
+describe("no mercy mode", () => {
+  const NM = { mode: "noMercy" } as const;
+
+  test("draw cards stack by value, whatever the color", () => {
+    const plus2 = card("draw2", "red");
+    const plus4 = card("draw4", "green");
+    const plus2b = card("draw2", "red");
+    const wild6 = card("wild6");
+    const { round } = setup({ hands: [[plus2], [plus4, plus2b], [wild6]], rules: { ...NM, stackDrawTwo: false } });
+    round.play("p0", [plus2.id]);
+    expect(round.play("p1", [plus4.id]).ok).toBe(true);
+    expect(round.play("p2", [wild6.id], "blue").ok).toBe(true);
+    expect(round.pendingDraw).toBe(12);
+    // A +2 can't go on a +6.
+    expect(round.play("p0", [plus2b.id]).ok).toBe(false);
+    expect(round.canChallenge("p0")).toBe(false);
+  });
+
+  test("Wild Reverse +4 turns play around and hits the player before", () => {
+    const wr4 = card("wildReverse4");
+    const { round } = setup({ hands: [[], [wr4], []], first: num("red", 5), rules: NM });
+    round.draw("p0"); // p0 draws until playable (yellow fillers don't match red 5).
+    if (round.current === "p0") round.pass("p0");
+    expect(round.current).toBe("p1");
+    round.play("p1", [wr4.id], "green");
+    expect(round.direction).toBe(-1);
+    expect(round.current).toBe("p0");
+    expect(round.pendingDraw).toBe(4);
+  });
+
+  test("drawing keeps going until a card can be played", () => {
+    const draws = [num("blue", 1), num("blue", 2), num("red", 9)];
+    const { round } = setup({ hands: [[], []], draws, rules: NM });
+    round.draw("p0");
+    expect(round.handOf("p0")).toHaveLength(10);
+    expect(round.drawnCardId).toBe(draws[2]!.id);
+  });
+
+  test("Discard All throws every card of its color", () => {
+    const discardAll = card("discardAll", "red");
+    const reds = [num("red", 1), num("red", 2)];
+    const { round } = setup({ hands: [[discardAll, ...reds], []], rules: NM });
+    round.play("p0", [discardAll.id]);
+    expect(round.handOf("p0").some((c) => c.color === "red")).toBe(false);
+    expect(round.handOf("p0")).toHaveLength(4);
+    expect(round.top.id).toBe(discardAll.id);
+  });
+
+  test("a 7 swaps hands with the chosen player; a 0 passes every hand on", () => {
+    const seven = num("red", 7);
+    const zero = num("red", 0);
+    const { round, events } = setup({ hands: [[seven], [], [zero]], rules: NM });
+    const p2Before = round.handOf("p2").map((c) => c.id);
+    expect(round.play("p0", [seven.id]).ok).toBe(false); // Who with?
+    round.play("p0", [seven.id], undefined, "p2");
+    expect(round.handOf("p0").map((c) => c.id)).toEqual(p2Before);
+    expect(events).toContainEqual({ kind: "swap", playerId: "p0", targetId: "p2" });
+
+    // p0 now holds the 0; play continues to p1, then p2.
+    round.current = "p0";
+    const before = new Map(
+      ["p0", "p1", "p2"].map((id) => [id, round.handOf(id).filter((c) => c.id !== zero.id).length]),
+    );
+    round.color = "red";
+    round.play("p0", [zero.id]);
+    expect(round.handOf("p1")).toHaveLength(before.get("p0")!);
+    expect(round.handOf("p2")).toHaveLength(before.get("p1")!);
+  });
+
+  test("Color Roulette: the next player picks a color and draws until it comes up", () => {
+    const roulette = card("wildRoulette");
+    const draws = [num("blue", 1), num("green", 2), num("yellow", 3)];
+    const { round } = setup({ hands: [[roulette], [], []], draws, rules: NM });
+    expect(round.play("p0", [roulette.id]).ok).toBe(true);
+    expect(round.current).toBe("p1");
+    expect(round.awaitingColor).toBe(true);
+    round.chooseColor("p1", "yellow");
+    expect(round.handOf("p1")).toHaveLength(10);
+    expect(round.color).toBe("yellow");
+    expect(round.current).toBe("p2");
+  });
+
+  test("25 cards knocks a player out, and they place last", () => {
+    const wild10 = card("wild10");
+    const wild10b = card("wild10");
+    const { round, events } = setup({ hands: [[wild10, wild10b], [], []], rules: NM });
+    round.play("p0", [wild10.id], "blue");
+    round.draw("p1"); // 7 + 10 = 17.
+    round.current = "p0";
+    round.play("p0", [wild10b.id], "blue");
+    round.draw("p1"); // 17 + 10 = 27: out.
+    expect(round.isActive("p1")).toBe(false);
+    expect(round.eliminated).toEqual(["p1"]);
+    expect(round.handOf("p1")).toHaveLength(0);
+    expect(events).toContainEqual({ kind: "mercy", playerId: "p1" });
+    expect(round.current).toBe("p2");
+  });
+
+  test("the no mercy deck has 168 cards", () => {
+    const deck = createNoMercyDeck();
+    expect(deck).toHaveLength(168);
+    expect(deck.filter((c) => c.kind === "wildRoulette")).toHaveLength(8);
+    expect(deck.filter((c) => c.kind === "wild")).toHaveLength(0);
   });
 });

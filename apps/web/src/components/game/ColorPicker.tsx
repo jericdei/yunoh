@@ -7,10 +7,14 @@ import { COLOR_HEX } from "@/components/cards/PlayingCard";
 /** Four big wedges to pick the color of a wild card (the colors of the side in play). */
 export function ColorPicker({
   colors,
+  title = "Pick a color",
+  hint,
   onPick,
   onCancel,
 }: {
   colors: readonly CardColor[];
+  title?: string;
+  hint?: string;
   onPick: (color: CardColor) => void;
   onCancel?: () => void;
 }) {
@@ -30,7 +34,10 @@ export function ColorPicker({
         transition={{ type: "spring", stiffness: 260, damping: 20 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <p className="font-display text-2xl font-extrabold">Pick a color</p>
+        <div>
+          <p className="font-display text-2xl font-extrabold">{title}</p>
+          {hint && <p className="text-sm text-white/60">{hint}</p>}
+        </div>
         <div className="grid size-64 grid-cols-2 gap-2 overflow-hidden rounded-full p-2 ring-8 ring-white sm:size-72">
           {colors.map((color, i) => (
             <motion.button

@@ -75,6 +75,30 @@ export function Splash() {
           },
           1600,
         );
+      case "mercy":
+        return show(
+          {
+            title: "NO MERCY!",
+            subtitle:
+              event.playerId === room.selfId
+                ? "25 cards: you're out this round"
+                : `${name(event.playerId)} hit 25 cards and is out`,
+            style: "caught",
+          },
+          2000,
+        );
+      case "swap":
+        return show({
+          title: "SWAP!",
+          subtitle: `${name(event.playerId)} swapped hands with ${event.targetId === room.selfId ? "you" : name(event.targetId)}`,
+          style: "challenge",
+        });
+      case "rotate":
+        return show({
+          title: "PASS IT ON!",
+          subtitle: "Every hand moved to the next player",
+          style: "challenge",
+        });
       case "color":
         return show({
           title: event.color.toUpperCase(),
