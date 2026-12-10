@@ -249,25 +249,30 @@ function MiniHand({ count, called, backs }: { count: number; called: boolean; ba
   );
 }
 
+/**
+ * The track of the turn countdown: a rounded square around the avatar (48px, `rounded-2xl`), 6px
+ * out, so it follows the avatar's shape. Starts at the top center and runs clockwise.
+ */
+const TURN_TRACK =
+  "M30 1.5 H38 A20.5 20.5 0 0 1 58.5 22 V38 A20.5 20.5 0 0 1 38 58.5 H22 A20.5 20.5 0 0 1 1.5 38 V22 A20.5 20.5 0 0 1 22 1.5 Z";
+
 /** Countdown ring around the avatar of whoever's turn it is. */
 function TurnRing() {
   const { room } = useRoom();
   const { progress } = useCountdown(room.timer);
   if (!room.timer) return null;
-  const circumference = 2 * Math.PI * 30;
   return (
-    <svg aria-hidden viewBox="0 0 64 64" className="absolute -inset-1.5 size-[calc(100%+0.75rem)] -rotate-90">
-      <circle cx="32" cy="32" r="30" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="3" />
-      <circle
-        cx="32"
-        cy="32"
-        r="30"
+    <svg aria-hidden viewBox="0 0 60 60" className="absolute -inset-1.5 size-[calc(100%+0.75rem)]">
+      <path d={TURN_TRACK} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="3" />
+      <path
+        d={TURN_TRACK}
+        pathLength={100}
         fill="none"
         stroke={progress < 0.25 ? "var(--color-coral)" : "var(--color-sun)"}
         strokeWidth="3"
         strokeLinecap="round"
-        strokeDasharray={circumference}
-        strokeDashoffset={circumference * (1 - progress)}
+        strokeDasharray={100}
+        strokeDashoffset={100 * (1 - progress)}
         className="transition-[stroke-dashoffset] duration-1000 ease-linear"
       />
     </svg>
