@@ -34,6 +34,8 @@ export type Sfx = Sample | Synth;
 export interface AudioPrefs {
   music: boolean;
   sfx: boolean;
+  /** Show reaction clips. Off: other players' clips aren't shown (or heard) on this device. */
+  reacts: boolean;
 }
 
 /** Bump when a file in public/sounds changes, so browsers fetch the new one. */
@@ -44,7 +46,7 @@ const SFX_VOLUME = 0.6;
 const MUSIC_FADE_SECONDS = 1.5;
 /** The same effect fired again within this window is skipped (e.g. a burst of cards). */
 const SFX_MIN_GAP_MS = 45;
-const DEFAULT_PREFS: AudioPrefs = { music: true, sfx: true };
+const DEFAULT_PREFS: AudioPrefs = { music: true, sfx: true, reacts: true };
 
 const soundUrl = (name: string) => `/sounds/${name}.mp3?v=${SOUND_VERSION}`;
 
@@ -59,6 +61,7 @@ function loadPrefs(): AudioPrefs {
     return {
       music: typeof stored?.music === "boolean" ? stored.music : DEFAULT_PREFS.music,
       sfx: typeof stored?.sfx === "boolean" ? stored.sfx : DEFAULT_PREFS.sfx,
+      reacts: typeof stored?.reacts === "boolean" ? stored.reacts : DEFAULT_PREFS.reacts,
     };
   } catch {
     return DEFAULT_PREFS;

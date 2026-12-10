@@ -4,6 +4,7 @@ import { REACTION_CLIP_MS, REACTIONS, type Reaction } from "@yunoh/shared";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { AvatarBadge } from "@/components/ui/AvatarBadge";
+import { useAudioPrefs } from "@/hooks/useGameSounds";
 import { cn } from "@/lib/cn";
 import { REACT_MEDIA } from "@/lib/reacts";
 import { sound } from "@/lib/sound";
@@ -99,10 +100,15 @@ export function ReactionBar() {
   );
 }
 
-/** The clip someone sent, played in the middle of the screen for everyone. */
+/**
+ * The clip someone sent, played in the middle of the screen for everyone (except whoever turned
+ * reaction clips off).
+ */
 export function ReactionStage() {
   const { room } = useRoom();
-  const playing = usePlayingClip();
+  const { prefs } = useAudioPrefs();
+  const clip = usePlayingClip();
+  const playing = prefs.reacts ? clip : null;
   const player = playing ? room.players.find((p) => p.id === playing.playerId) : undefined;
 
   return (
@@ -118,8 +124,8 @@ export function ReactionStage() {
             className="relative"
           >
             <Clip src={REACT_MEDIA[playing.reaction].video} poster={REACT_MEDIA[playing.reaction].badge} />
-            <figcaption className="absolute -top-4 left-3 flex items-center gap-2 rounded-full bg-felt-950/90 py-1 pr-3 pl-1 text-sm font-bold shadow-lg ring-1 ring-white/15">
-              {player && <AvatarBadge avatar={player.avatar} size="sm" className="size-7 rounded-full text-base" />}
+            <figcaption className="absolute -top-3 left-2 flex max-w-[90%] items-center gap-1.5 rounded-full bg-felt-950/90 py-0.5 pr-2.5 pl-0.5 text-xs font-bold shadow-lg ring-1 ring-white/15">
+              {player && <AvatarBadge avatar={player.avatar} size="sm" className="size-5 rounded-full text-xs" />}
               {playerName(room, playing.playerId)}
             </figcaption>
           </motion.figure>
@@ -151,7 +157,7 @@ function Clip({ src, poster }: { src: string; poster: string }) {
       playsInline
       preload="auto"
       // Sized by the clip itself, so landscape and portrait clips both fit.
-      className="block max-h-[65dvh] w-auto max-w-[min(86vw,30rem)] rounded-3xl bg-black shadow-2xl ring-4 ring-white"
+      className="block max-h-[min(28dvh,13rem)] w-auto max-w-[min(52vw,15rem)] rounded-2xl bg-black shadow-2xl ring-[3px] ring-white"
     />
   );
 }

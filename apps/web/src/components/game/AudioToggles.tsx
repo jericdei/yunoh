@@ -1,11 +1,11 @@
 "use client";
 
-import { Music, Volume2, VolumeX } from "lucide-react";
+import { Clapperboard, Music, Volume2, VolumeX } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAudioPrefs } from "@/hooks/useGameSounds";
 import { cn } from "@/lib/cn";
 
-/** Separate mute switches for background music and sound effects. */
+/** Separate switches for background music, sound effects and reaction clips. */
 export function AudioToggles({ className }: { className?: string }) {
   const { prefs, setPrefs } = useAudioPrefs();
 
@@ -24,6 +24,17 @@ export function AudioToggles({ className }: { className?: string }) {
       </Toggle>
       <Toggle label="Sound effects" on={prefs.sfx} onClick={() => setPrefs({ sfx: !prefs.sfx })}>
         {prefs.sfx ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}
+      </Toggle>
+      <Toggle label="Reaction clips" on={prefs.reacts} onClick={() => setPrefs({ reacts: !prefs.reacts })}>
+        <span className="relative">
+          <Clapperboard className="size-5" />
+          {!prefs.reacts && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1/2 left-1/2 h-0.5 w-6 -translate-1/2 -rotate-45 rounded bg-current"
+            />
+          )}
+        </span>
       </Toggle>
     </div>
   );

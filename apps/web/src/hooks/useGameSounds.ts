@@ -5,7 +5,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { type AudioPrefs, type Sfx, sound } from "@/lib/sound";
 import type { EventBus } from "./useRoomConnection";
 
-const SERVER_PREFS: AudioPrefs = { music: true, sfx: true };
+const SERVER_PREFS: AudioPrefs = { music: true, sfx: true, reacts: true };
 /** The clock ticks during the last seconds of your own turn. */
 const TICK_FROM_SECONDS = 5;
 
