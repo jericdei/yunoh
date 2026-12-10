@@ -1,6 +1,6 @@
 "use client";
 
-import type { GameEvent, Reaction, RoomSnapshot } from "@yunoh/shared";
+import type { GameEvent, RoomSnapshot } from "@yunoh/shared";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { type AudioPrefs, type Sfx, sound } from "@/lib/sound";
 import type { EventBus } from "./useRoomConnection";
@@ -18,17 +18,6 @@ export function useAudioPrefs() {
   );
   return { prefs, setPrefs: (patch: Partial<AudioPrefs>) => sound.setPrefs(patch) };
 }
-
-const REACTION_SOUNDS: Record<Reaction, Sfx> = {
-  "👍": "react-thumbs",
-  "😂": "react-laugh",
-  "😮": "react-wow",
-  "😭": "react-cry",
-  "😡": "react-angry",
-  "🔥": "react-fire",
-  "👏": "react-clap",
-  "💀": "react-skull",
-};
 
 function soundFor(event: GameEvent, selfId: string | undefined): Sfx | null {
   switch (event.kind) {
@@ -55,7 +44,7 @@ function soundFor(event: GameEvent, selfId: string | undefined): Sfx | null {
     case "color":
       return "select";
     case "reaction":
-      return REACTION_SOUNDS[event.emoji];
+      return null; // The clip has its own sound.
     case "notice":
       return event.tone === "warning" ? "error" : null;
   }

@@ -1,60 +1,157 @@
 "use client";
 
-import { REACTION_COOLDOWN_MS, REACTIONS, type Reaction } from "@yunoh/shared";
-import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { REACTION_CLIP_MS, REACTIONS, type Reaction } from "@yunoh/shared";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import { AvatarBadge } from "@/components/ui/AvatarBadge";
 import { cn } from "@/lib/cn";
-import { useRoom } from "./RoomContext";
+import { REACT_MEDIA } from "@/lib/reacts";
+import { sound } from "@/lib/sound";
+import { playerName, useGameEvent, useRoom } from "./RoomContext";
+
+/** Sent but not echoed back yet. If the server dropped it (another clip won the race), unlock after this. */
+const PENDING_MS = 2_000;
+
+interface Playing {
+  id: number;
+  playerId: string;
+  reaction: Reaction;
+}
+
+let playSeq = 0;
 
 /**
- * Quick reactions, always on screen under the table (above the chat dock on phones). One at a
- * time: after sending, the whole row rests for `REACTION_COOLDOWN_MS` while a bar drains.
+ * The clip playing for the whole room, if any. One at a time: the server drops reactions sent
+ * while one plays, and the bar is locked until it ends.
+ */
+function usePlayingClip(): Playing | null {
+  const [playing, setPlaying] = useState<Playing | null>(null);
+  useGameEvent((event) => {
+    if (event.kind === "reaction") setPlaying({ id: ++playSeq, playerId: event.playerId, reaction: event.reaction });
+  });
+  useEffect(() => {
+    if (!playing) return;
+    const handle = setTimeout(() => setPlaying(null), REACTION_CLIP_MS[playing.reaction]);
+    return () => clearTimeout(handle);
+  }, [playing]);
+  return playing;
+}
+
+/**
+ * Reaction badges, always on screen under the table (above the chat dock on phones). Locked for
+ * everyone while a clip plays, with a bar draining until it's over.
  */
 export function ReactionBar() {
   const { send } = useRoom();
-  /** The emoji just sent, while the cooldown runs. */
-  const [cooling, setCooling] = useState<{ emoji: Reaction; id: number } | null>(null);
+  const playing = usePlayingClip();
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    if (!cooling) return;
-    const handle = setTimeout(() => setCooling(null), REACTION_COOLDOWN_MS);
+    if (playing) setPending(false);
+  }, [playing]);
+  useEffect(() => {
+    if (!pending) return;
+    const handle = setTimeout(() => setPending(false), PENDING_MS);
     return () => clearTimeout(handle);
-  }, [cooling]);
+  }, [pending]);
 
-  const react = (emoji: Reaction) => {
-    if (cooling) return;
-    send({ type: "react", emoji });
-    setCooling({ emoji, id: Date.now() });
+  const locked = playing !== null || pending;
+  const react = (reaction: Reaction) => {
+    if (locked) return;
+    send({ type: "react", reaction });
+    setPending(true);
   };
 
   return (
-    <div className="relative flex shrink-0 justify-center gap-0.5 border-t border-white/10 px-2 py-1 sm:gap-1 lg:px-3 lg:py-1.5">
-      {REACTIONS.map((emoji) => (
-        <button
-          key={emoji}
-          type="button"
-          onClick={() => react(emoji)}
-          disabled={cooling !== null}
-          aria-label={`React ${emoji}`}
-          className={cn(
-            "grid h-10 max-w-11 flex-1 place-items-center rounded-xl text-xl transition sm:size-11 sm:flex-none sm:text-2xl",
-            "enabled:hover:scale-115 enabled:hover:bg-white/10 enabled:active:scale-90",
-            cooling && (cooling.emoji === emoji ? "scale-110 bg-white/10" : "opacity-35 grayscale"),
-          )}
-        >
-          {emoji}
-        </button>
-      ))}
-      {cooling && (
+    <div className="relative flex shrink-0 justify-center gap-1.5 border-t border-white/10 px-2 py-1 sm:gap-2 lg:px-3 lg:py-1.5">
+      {REACTIONS.map((reaction) => {
+        const media = REACT_MEDIA[reaction];
+        return (
+          <button
+            key={reaction}
+            type="button"
+            onClick={() => react(reaction)}
+            disabled={locked}
+            aria-label={`React: ${media.label}`}
+            title={media.label}
+            className={cn(
+              "size-10 shrink-0 overflow-hidden rounded-full ring-2 ring-white/20 transition sm:size-11",
+              "enabled:cursor-pointer enabled:hover:scale-110 enabled:hover:ring-sun enabled:active:scale-90",
+              locked && (playing?.reaction === reaction ? "scale-110 ring-sun" : "opacity-35 grayscale"),
+            )}
+          >
+            {/* biome-ignore lint/performance/noImgElement: a tiny static badge, no optimization needed */}
+            <img src={media.badge} alt="" draggable={false} className="size-full object-cover" />
+          </button>
+        );
+      })}
+      {playing && (
         <motion.span
-          key={cooling.id}
+          key={playing.id}
           aria-hidden
           initial={{ scaleX: 1 }}
           animate={{ scaleX: 0 }}
-          transition={{ duration: REACTION_COOLDOWN_MS / 1000, ease: "linear" }}
+          transition={{ duration: REACTION_CLIP_MS[playing.reaction] / 1000, ease: "linear" }}
           className="absolute inset-x-3 bottom-0 h-0.5 origin-left rounded-full bg-sun/70"
         />
       )}
     </div>
+  );
+}
+
+/** The clip someone sent, played in the middle of the screen for everyone. */
+export function ReactionStage() {
+  const { room } = useRoom();
+  const playing = usePlayingClip();
+  const player = playing ? room.players.find((p) => p.id === playing.playerId) : undefined;
+
+  return (
+    <div aria-live="polite" className="pointer-events-none fixed inset-0 z-40 grid place-items-center p-6">
+      <AnimatePresence>
+        {playing && (
+          <motion.figure
+            key={playing.id}
+            initial={{ opacity: 0, scale: 0.6, rotate: -4 }}
+            animate={{ opacity: 1, scale: 1, rotate: 0 }}
+            exit={{ opacity: 0, scale: 0.85, transition: { duration: 0.2 } }}
+            transition={{ type: "spring", stiffness: 320, damping: 20 }}
+            className="relative"
+          >
+            <Clip src={REACT_MEDIA[playing.reaction].video} poster={REACT_MEDIA[playing.reaction].badge} />
+            <figcaption className="absolute -top-4 left-3 flex items-center gap-2 rounded-full bg-felt-950/90 py-1 pr-3 pl-1 text-sm font-bold shadow-lg ring-1 ring-white/15">
+              {player && <AvatarBadge avatar={player.avatar} size="sm" className="size-7 rounded-full text-base" />}
+              {playerName(room, playing.playerId)}
+            </figcaption>
+          </motion.figure>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** Plays with sound when sound effects are on; falls back to muted if the browser blocks autoplay. */
+function Clip({ src, poster }: { src: string; poster: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    video.muted = !sound.getPrefs().sfx;
+    video.play().catch(() => {
+      video.muted = true;
+      void video.play().catch(() => {});
+    });
+  }, []);
+
+  return (
+    // biome-ignore lint/a11y/useMediaCaption: short decorative reaction clips, no transcripts to give
+    <video
+      ref={ref}
+      src={src}
+      poster={poster}
+      playsInline
+      preload="auto"
+      // Sized by the clip itself, so landscape and portrait clips both fit.
+      className="block max-h-[65dvh] w-auto max-w-[min(86vw,30rem)] rounded-3xl bg-black shadow-2xl ring-4 ring-white"
+    />
   );
 }

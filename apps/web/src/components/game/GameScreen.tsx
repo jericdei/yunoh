@@ -5,7 +5,7 @@ import { Bubbles } from "./Bubbles";
 import { ChatDock, ChatSidebar, useChatSound } from "./Chat";
 import { FlyLayer } from "./FlyLayer";
 import { Lobby } from "./Lobby";
-import { ReactionBar } from "./Reactions";
+import { ReactionBar, ReactionStage } from "./Reactions";
 import { Champion, RoundResults } from "./Results";
 import { useRoom } from "./RoomContext";
 import { Splash } from "./Splash";
@@ -40,6 +40,7 @@ export function GameScreen() {
       <ChatSidebar />
       <FlyLayer />
       <Bubbles />
+      <ReactionStage />
       <Splash />
       <Toasts />
     </div>

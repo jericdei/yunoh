@@ -54,12 +54,26 @@ export const LIMITS = {
   chatLength: 200,
 } as const;
 
-/** Emojis players can send flying out of their avatar, each with its own sound. Nothing is stored. */
-export const REACTIONS = ["👍", "😂", "😮", "😭", "😡", "🔥", "👏", "💀"] as const;
+/**
+ * Video clips players can pop out of their avatar (`/reacts/<id>.mp4`, badge `/reacts/<id>-badge.jpg`
+ * in the web app). Nothing is stored.
+ */
+export const REACTIONS = ["hala", "pacquiao", "ruru", "ssna", "taina", "kerwin", "mason"] as const;
 export type Reaction = (typeof REACTIONS)[number];
 
-/** One reaction at a time: each player waits this long before the next (about one sound's length). */
-export const REACTION_COOLDOWN_MS = 3_000;
+/**
+ * How long each clip plays, in milliseconds. One clip at a time for the whole room: nobody can
+ * react until the one playing is over. Update this when a clip changes.
+ */
+export const REACTION_CLIP_MS: Record<Reaction, number> = {
+  hala: 3_343,
+  pacquiao: 1_933,
+  ruru: 3_733,
+  ssna: 2_785,
+  taina: 5_733,
+  kerwin: 4_433,
+  mason: 2_968,
+};
 
 export const CHAT = {
   /** Messages a room remembers, so people who join or reconnect can catch up. */

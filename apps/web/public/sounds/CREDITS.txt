@@ -12,14 +12,6 @@ leave.mp3          Kenney Interface Sounds (back_002)
 chat.mp3           Kenney Interface Sounds (drop_002)
 
 yunoh.mp3          "buzzer2" by hypocore — https://freesound.org/s/164089/
-react-thumbs.mp3   "Male_Yes_01" by Artmasterrich — https://freesound.org/s/345422/
-react-laugh.mp3    "Very Cute Cartoon Laughter" by NicknameLarry — https://freesound.org/s/513983/
-react-wow.mp3      "WOW male voice" by ahab2000 — https://freesound.org/s/398933/
-react-cry.mp3      "cry" by galora — https://freesound.org/s/319019/
-react-angry.mp3    "Male Angry Growl" by usamah — https://freesound.org/s/464993/
-react-fire.mp3     "fire-whoosh" by hnhnh — https://freesound.org/s/244926/
-react-clap.mp3     "Short applause" by johntrap — https://freesound.org/s/529455/
-react-skull.mp3    "Shrieking Laughter" by plasterbrain — https://freesound.org/s/243022/
 
 The freesound.org files (all CC0) were trimmed to at most 2.5 seconds, faded out and loudness-matched.
 Card sounds are synthesized in src/lib/sound.ts.

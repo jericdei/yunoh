@@ -86,8 +86,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("challenge") }),
   /** Say something to the table. Works in every phase. */
   z.object({ type: z.literal("chat"), text: z.string().trim().min(1).max(LIMITS.chatLength) }),
-  /** Send an emoji flying out of your avatar. Works in every phase. */
-  z.object({ type: z.literal("react"), emoji: z.enum(REACTIONS) }),
+  /** Pop a reaction clip out of your avatar. Works in every phase. */
+  z.object({ type: z.literal("react"), reaction: z.enum(REACTIONS) }),
 ]);
 
 export type ClientMessage = z.infer<typeof clientMessageSchema>;

@@ -23,14 +23,6 @@ const SAMPLES = [
   "chat",
   /** The buzzer. */
   "yunoh",
-  "react-thumbs",
-  "react-laugh",
-  "react-wow",
-  "react-cry",
-  "react-angry",
-  "react-fire",
-  "react-clap",
-  "react-skull",
 ] as const;
 type Sample = (typeof SAMPLES)[number];
 

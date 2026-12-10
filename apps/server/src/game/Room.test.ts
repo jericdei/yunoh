@@ -2,7 +2,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import {
   CLOSE_CODE_KICKED,
   type ClientMessage,
-  REACTION_COOLDOWN_MS,
+  REACTION_CLIP_MS,
   type RoomSnapshot,
   type ServerMessage,
 } from "@yunoh/shared";
@@ -315,22 +315,21 @@ describe("Room", () => {
     }
   });
 
-  test("reactions reach everyone, one at a time per player", () => {
+  test("reactions reach everyone, one clip at a time for the whole room", () => {
     let now = 0;
     const room = new Room("TEST", true, { now: () => now });
     rooms.push(room);
     const ana = connect(room, "Ana");
     const ben = connect(room, "Ben");
     const reactions = () =>
-      ben.inbox.flatMap((m) => (m.type === "event" && m.event.kind === "reaction" ? [m.event.emoji] : []));
-    ana.send({ type: "react", emoji: "🔥" });
-    ana.send({ type: "react", emoji: "😂" }); // Too soon: dropped.
+      ben.inbox.flatMap((m) => (m.type === "event" && m.event.kind === "reaction" ? [m.event.reaction] : []));
+    ana.send({ type: "react", reaction: "hala" });
+    ana.send({ type: "react", reaction: "ruru" }); // Still playing: dropped.
     now += 1_000;
-    ana.send({ type: "react", emoji: "😭" }); // Still cooling down.
-    ben.send({ type: "react", emoji: "💀" }); // Ben's cooldown is his own.
-    now += REACTION_COOLDOWN_MS - 1_200; // A bit early (network jitter) still counts.
-    ana.send({ type: "react", emoji: "👏" });
-    expect(reactions()).toEqual(["🔥", "💀", "👏"]);
+    ben.send({ type: "react", reaction: "taina" }); // Anyone's clip blocks everyone.
+    now += REACTION_CLIP_MS.hala - 1_000 - 300; // A bit early (network jitter) still counts.
+    ben.send({ type: "react", reaction: "pacquiao" });
+    expect(reactions()).toEqual(["hala", "pacquiao"]);
   });
 
   test("a kicked player is removed but can join again", () => {

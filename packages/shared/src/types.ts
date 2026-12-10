@@ -123,7 +123,7 @@ export type GameEvent =
   | { kind: "color"; playerId: string; color: CardColor }
   | { kind: "shuffle" }
   | { kind: "timeout"; playerId: string }
-  | { kind: "reaction"; playerId: string; emoji: Reaction }
+  | { kind: "reaction"; playerId: string; reaction: Reaction }
   | { kind: "notice"; text: string; tone: Tone };
 
 export interface ChatMessage {

@@ -13,7 +13,7 @@ import {
   type Phase,
   type Placement,
   type PlayerInfo,
-  REACTION_COOLDOWN_MS,
+  REACTION_CLIP_MS,
   type Reaction,
   type RoomSettings,
   type RoomSnapshot,
@@ -133,7 +133,8 @@ export class Room {
   /** When each player's recent chat messages were sent, for rate limiting. */
   private readonly chatTimes = new Map<string, number[]>();
   /** When each player last reacted, for the cooldown. */
-  private readonly lastReactionAt = new Map<string, number>();
+  /** When the reaction clip playing now ends: nobody can react before then. */
+  private reactionUntil = -Infinity;
   /** Until then, away players get the full turn clock (see `RESTORE_GRACE_MS`). */
   private graceUntil = 0;
 
@@ -312,7 +313,6 @@ export class Room {
   private remove(player: Player, announcement: string): void {
     this.clearAwayTimer(player.id);
     this.chatTimes.delete(player.id);
-    this.lastReactionAt.delete(player.id);
     this.players.delete(player.id);
     if (this.players.size === 0) {
       this.dispose();
@@ -373,7 +373,7 @@ export class Room {
       case "chat":
         return this.chat(player, message.text);
       case "react":
-        return this.react(player, message.emoji);
+        return this.react(player, message.reaction);
       case "play":
         return this.act(player, (round) => round.play(player.id, message.cardIds, message.color));
       case "draw":
@@ -456,15 +456,15 @@ export class Room {
   }
 
   /**
-   * Too fast is dropped silently (the client already greys the buttons out). A little slack, so
-   * network jitter doesn't drop one the client waited the full cooldown for.
+   * One clip at a time for the whole room: a reaction while one is still playing is dropped
+   * silently (the clients already grey the buttons out). A little slack, so network jitter doesn't
+   * drop one sent right as the last clip ended.
    */
-  private react(player: Player, emoji: Reaction): void {
+  private react(player: Player, reaction: Reaction): void {
     const now = this.now();
-    const since = now - (this.lastReactionAt.get(player.id) ?? -Infinity);
-    if (since < REACTION_COOLDOWN_MS - REACTION_JITTER_MS) return;
-    this.lastReactionAt.set(player.id, now);
-    this.broadcast({ type: "event", event: { kind: "reaction", playerId: player.id, emoji } });
+    if (now < this.reactionUntil - REACTION_JITTER_MS) return;
+    this.reactionUntil = now + REACTION_CLIP_MS[reaction];
+    this.broadcast({ type: "event", event: { kind: "reaction", playerId: player.id, reaction } });
   }
 
   private sendChatHistory(player: Player): void {
